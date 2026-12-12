@@ -1,0 +1,23 @@
++--------------------------------------------------------------------------+
+|  INTEGRITY USB - keep this card with the stick                           |
+|                                                                          |
+|  1. Shut down completely. Plug in the stick. Power on, open the boot     |
+|     menu (often F12, Esc or F9),                                         |
+|     choose the USB stick.                                                |
+|  2. The menu MUST say "(integrity stick: boots only from this stick)".   |
+|     If not: shut down, do not use the stick.                             |
+|     Keep the first entry "Integrity check - text mode" (Enter, or wait). |
+|  3. The check starts by itself. Answer the YES / NO questions:           |
+|     - Wi-Fi: choose your network from the list, type its password.      |
+|     - Type your disk passphrase when asked.                              |
+|                                                                          |
+|  Tool fingerprint (must match the first screen):                         |
+|                                                                          |
+@FPLINE@
+|                                                                          |
+|  If it does not match: answer NO, shut down, do not use the stick.       |
+|                                                                          |
+|  Only if text mode fails: choose "Try or Install Ubuntu", then           |
+|  Ctrl + Alt + T and type (your keyboard layout is active already):      |
+| sudo sh -c 'mount /dev/$(lsblk -no PKNAME $(findmnt -no SOURCE /cdrom))4 /mnt && bash /mnt/start'|
++--------------------------------------------------------------------------+

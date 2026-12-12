@@ -1,0 +1,51 @@
+#!/bin/sh
+# casper-bottom step added by the integrity stick (only for the boot entry with "integrity-text"):
+# on the first text screen (tty1), mount THIS stick's INTEGRITY partition (by its USB id) and run its
+# guided start as root. Nothing on the internal disk is used. The live system stays as Ubuntu built it.
+PREREQ=""
+case $1 in prereqs) echo "$PREREQ"; exit 0 ;; esac
+grep -qw integrity-text /proc/cmdline || exit 0
+. /scripts/casper-functions
+log_begin_msg "Integrity stick: preparing the guided check on the text screen"
+mkdir -p /root/usr/local/sbin /root/etc/systemd/system/multi-user.target.wants
+cat > /root/usr/local/sbin/integrity-launch <<'EOS'
+#!/bin/sh
+# started by integrity-start.service on tty1 (integrity stick, text mode)
+P=@INTEGRITY@
+trap : INT                               # Ctrl+C reaches start (which locks the disk) but never ends this launcher
+dmesg -n 1 2>/dev/null || true          # no kernel/system messages printed over the dialogs on this screen
+setupcon --force --keyboard-only 2>/dev/null || true   # the configured layout on this screen, even with an old cached keymap
+printf '\nIntegrity stick: waiting for its INTEGRITY partition ...\n'
+i=0; while [ ! -e "$P" ] && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done
+if [ ! -e "$P" ] || [ "$(lsblk -no PARTLABEL "$P" 2>/dev/null)" != INTEGRITY ]; then
+  printf 'The INTEGRITY partition of THIS stick was not found. Do not continue: press Enter to shut down.\n'; read -r _
+  exec systemctl poweroff
+fi
+mkdir -p /mnt; mountpoint -q /mnt || mount -o nodev,nosuid "$P" /mnt || { printf 'Cannot mount it. Press Enter to shut down.\n'; read -r _; exec systemctl poweroff; }
+INTEGRITY_TEXT=1 bash /mnt/start
+printf '\nThe guided check has ended. Press Enter to shut down (or type "shell" for a command line): '
+read -r a
+[ "$a" = shell ] && INTEGRITY_TEXT=1 exec bash -l
+exec systemctl poweroff
+EOS
+chmod 755 /root/usr/local/sbin/integrity-launch
+cat > /root/etc/systemd/system/integrity-start.service <<'EOS'
+[Unit]
+Description=Integrity stick: guided check on the text screen
+After=systemd-user-sessions.service NetworkManager.service plymouth-quit-wait.service
+Conflicts=getty@tty1.service
+[Service]
+Type=idle
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+Environment=TERM=linux
+ExecStart=/bin/sh /usr/local/sbin/integrity-launch
+[Install]
+WantedBy=multi-user.target
+EOS
+ln -sf ../integrity-start.service /root/etc/systemd/system/multi-user.target.wants/integrity-start.service
+log_end_msg

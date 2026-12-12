@@ -1,0 +1,21 @@
+{
+  "id": "ubuntu", "name": "Ubuntu", "status": "tested (26.04 on real hardware)",
+  "codename_key": "VERSION_CODENAME",
+  "keyring": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+  "components": "main restricted universe multiverse",
+  "archives": [
+    {"url": "https://archive.ubuntu.com/ubuntu", "suites": ["{c}", "{c}-updates", "{c}-backports"]},
+    {"url": "https://security.ubuntu.com/ubuntu", "suites": ["{c}-security"]}
+  ],
+  "snapshot": [
+    {"url": "https://snapshot.ubuntu.com/ubuntu/{stamp}", "suite": "{c}-updates"},
+    {"url": "https://snapshot.ubuntu.com/ubuntu/{stamp}", "suite": "{c}-security"}
+  ],
+  "official_hosts_regex": "//([a-z]{2}\\.)?(archive|security|ports|esm)\\.ubuntu\\.com",
+  "esm_marker": "esm",
+  "esm_note": "Ubuntu Pro (ESM) version: the stick does not use your Pro subscription, so it cannot fetch it",
+  "phased_updates": true,
+  "live": "casper", "initramfs": "dracut or initramfs-tools",
+  "iso": {"sums_url": "https://releases.ubuntu.com/{release}/SHA256SUMS", "pattern": "ubuntu-{release}*-desktop-amd64.iso"},
+  "notes": "Tested end to end on Ubuntu 26.04 (casper live ISO, LUKS+LVM, dracut)."
+}

@@ -1,0 +1,402 @@
+#!/bin/bash
+# Guided use of the integrity stick: every step is a YES/NO question.
+# From the live USB: started by itself in text mode, or typed from the card (see README.txt).
+set -uo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "$EUID" -eq 0 ] || exec sudo bash "$0" "$@"
+DIR=${INTEGRITY_STICK_DIR:-$(cd "$(dirname "$(readlink -f "$0")")" && pwd)}
+if [ "${INTEGRITY_STICK_DIR:-}" = "" ]; then      # run from a root-only copy in RAM, like the main tool
+  install -d -m 700 /run/integrity-start-code; install -m 700 "$0" /run/integrity-start-code/start
+  INTEGRITY_STICK_DIR="$DIR" exec bash /run/integrity-start-code/start "$@"
+fi
+W="$DIR/integrity"
+OUT=/run/integrity-start; mkdir -p "$OUT"; chmod 700 "$OUT"
+TITLE="Integrity USB"
+
+if command -v whiptail >/dev/null; then
+  ask()  { whiptail --title "$TITLE" --yesno "$1" 18 76; }                 # 0 = YES
+  askn() { whiptail --title "$TITLE" --defaultno --yesno "$1" 18 76; }     # NO preselected
+  say()  { whiptail --title "$TITLE" --msgbox "$1" 18 76; }
+  show() {   # lists open in "less": any length, any line width (whiptail's text box garbles long lines)
+    { printf '=== %s ===\n(scroll: arrow keys / Page Down / Page Up, long lines: arrow right;  press q to continue)\n\n' "$1"
+      cat "$2"; } > "$OUT/view.txt"
+    less -S -Ps"Arrow keys and Page Down to scroll - press q to continue" "$OUT/view.txt"
+  }
+else                                                                       # plain terminal fallback
+  ask()  { local r; printf '\n%s\n[y/N] ' "$1"; read -r r; [ "$r" = y ] || [ "$r" = Y ]; }
+  askn() { ask "$@"; }
+  say()  { printf '\n%s\n(press Enter) ' "$1"; read -r _; }
+  show() { echo "=== $1"; cat "$2"; printf '(press Enter) '; read -r _; }
+fi
+pause() { printf '\nPress Enter to continue... '; read -r _; }
+# exactly one well-formed PLAN-HASH line, or nothing (then nothing can be applied)
+plan_hash() { local h; h=$(grep -E '^PLAN-HASH: [0-9a-f]{16}$' "$1" | cut -d' ' -f2)
+              [ "$(printf '%s\n' "$h" | grep -c .)" = 1 ] && printf '%s' "$h"; }
+# the verdict of the report THIS check wrote (newer than START, same boot), from its own file
+report_info() {   # verdict of THIS run's report ($REPORT), plus |RULES-ONLY / |BOOT hints; empty = no result
+  python3 -I - "$REPORT" "$START" <<'EOP'
+import gzip, json, os, sys
+try:
+    r = json.load(gzip.open(sys.argv[1], "rt")) if sys.argv[1] and os.path.isfile(sys.argv[1]) else {}
+except Exception:
+    r = {}
+boot = open("/proc/sys/kernel/random/boot_id").read().strip()
+fresh = r.get("boot_id") == boot          # the exact report this check named; same boot session
+secs = r.get("sections", [])
+fails = [s for s in secs if s["status"] == "FAIL"]
+rules_only = bool(fails) and all(s["name"].startswith("Rules file") and (s.get("full") or {}).get("rules_changed") for s in fails)
+# boot files with UNPROVEN content (never caused by an update), or changed with NO package change since approval
+boot_changed = any((s.get("full") or {}).get("unproven") or
+                   ((s.get("full") or {}).get("flagged") and (s.get("full") or {}).get("after_updates") == 0)
+                   for s in secs if s["name"].startswith(("initrd", "Bootloader")))
+print((r.get("verdict", "") if fresh else "") + ("|RULES-ONLY" if fresh and rules_only else "")
+      + ("|BOOT" if fresh and boot_changed else ""))
+EOP
+}
+
+# ---- 0. This must be the INTEGRITY partition of a USB stick (not something on your disk)
+SRC=$(findmnt -no SOURCE -T "$DIR")
+DISK=$(lsblk -dno PKNAME "$SRC" 2>/dev/null)
+BOOTDISK=$(lsblk -dno PKNAME "$(findmnt -no SOURCE /cdrom 2>/dev/null)" 2>/dev/null)
+if [ -z "$BOOTDISK" ] || [ "$DISK" != "$BOOTDISK" ] || [ "$(lsblk -dno PARTLABEL "$SRC" 2>/dev/null)" != INTEGRITY ] || [ "$(lsblk -dno TRAN "/dev/$DISK" 2>/dev/null)" != usb ]; then
+  say "This is not the INTEGRITY partition of a USB stick ($SRC). Stopping.
+
+Mount the stick's INTEGRITY partition (on the USB disk) and start again."
+  exit 1
+fi
+
+# ---- 0a. Session record on the stick (sessions/<date_time>/), to analyse later: a recording of everything
+# shown on the screen (what you TYPE is never recorded: passphrase and Wi-Fi password stay out), every
+# step's log, and facts about this live session. Saved on every exit and before shutdown.
+if [ -z "${INTEGRITY_RECORDING:-}" ]; then
+  SESS="$DIR/sessions/$(date +%Y-%m-%d_%H%M%S)"
+  if mkdir -p "$SESS" 2>/dev/null; then
+    chmod 700 "$DIR/sessions" "$SESS"
+    export INTEGRITY_RECORDING="$SESS" INTEGRITY_STICK_DIR="$DIR" INTEGRITY_TEXT="${INTEGRITY_TEXT:-}"
+    if [ -z "${INTEGRITY_NO_SCREEN_RECORD:-}" ] && command -v script >/dev/null; then
+      exec script -q -f -e --log-timing "$SESS/terminal.timing" --log-out "$SESS/terminal.log" \
+        --command "bash $(printf %q "$0")"
+    fi
+  fi
+fi
+SESS=${INTEGRITY_RECORDING:-}
+SAVED=0
+save_session() {   # copy every log of this run to the stick ONCE; each file complete or not at all
+  [ -n "$SESS" ] && [ -d "$SESS" ] && [ "$SAVED" = 0 ] || return 0
+  SAVED=1
+  {
+    mkdir -p "$SESS/logs"
+    for f in "$OUT"/*.log "$OUT"/*.txt; do
+      [ -f "$f" ] || continue
+      cp -p "$f" "$SESS/logs/.part" && mv -f "$SESS/logs/.part" "$SESS/logs/$(basename "$f")"
+    done
+    [ -n "${REPORT:-}" ] && echo "${REPORT%.json.gz}.txt" > "$SESS/report-of-this-session.txt"
+    { echo "date: $(date '+%Y-%m-%d %H:%M:%S %Z')"; echo "text mode: ${INTEGRITY_TEXT:-no}"; uname -a
+      echo "boot options: $(cat /proc/cmdline)"; echo; findmnt -no SOURCE,TARGET /cdrom /mnt "$DIR"; echo
+      lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,TRAN,MODEL,MOUNTPOINTS; echo
+      nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device 2>/dev/null; } > "$SESS/system.txt" 2>&1
+    dmesg 2>/dev/null | gzip -c > "$SESS/kernel-messages.txt.gz"
+    journalctl -b --no-pager 2>/dev/null | gzip -c > "$SESS/boot-journal.txt.gz"
+    chmod -R go-rwx "$SESS"; sync
+  } 2>/dev/null || true
+}
+trap save_session EXIT
+
+# ---- 0b. Keyboard: the one of the computer being checked (recorded at build time) - BEFORE anything asks you to type
+KBL=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('keyboard_layout','us'))" "$DIR/config.json" 2>/dev/null || echo us)
+KBV=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('keyboard_variant',''))" "$DIR/config.json" 2>/dev/null || true)
+[[ "$KBL" =~ ^[a-z0-9_]{1,16}$ ]] || KBL=us; [[ "$KBV" =~ ^[a-z0-9_]{0,32}$ ]] || KBV=""
+KEYBOARD=$KBL${KBV:++$KBV}; KBNAME="$KBL${KBV:+ ($KBV)}"
+set_keyboard() {   # the live desktop (GNOME) of the user who ran sudo; only this live session (RAM)
+  local u=${SUDO_USER:-} uid
+  [ -n "$u" ] && [ "$u" != root ] || return 1
+  uid=$(id -u "$u") || return 1
+  sudo -u "$u" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$KEYBOARD')]" 2>/dev/null
+}
+if [ "${INTEGRITY_TEXT:-}" = 1 ]; then
+  say "Text mode: the keyboard is $KBNAME since boot.
+Menus stay in English. Your disk passphrase can be typed normally."
+elif set_keyboard; then
+  say "Keyboard switched to $KBNAME, like your computer.
+Menus stay in English. Your disk passphrase can be typed normally now."
+else
+  say "Could not switch the keyboard automatically (it stays as it is).
+If your passphrase has special characters (n with tilde, c cedilla, accents, @),
+set the keyboard to $KBNAME at the top right before typing it."
+fi
+
+# ---- 1. Fingerprint
+FP=$({ cat "$DIR/integrity.py" "$DIR/integrity" "$DIR/config.json" "$DIR/start"; cat "$DIR/profile.json" 2>/dev/null || true; } | sha256sum | cut -c1-16)
+if ! ask "Tool fingerprint:
+
+        $FP
+
+Is this the fingerprint you wrote down when the stick was last updated?"; then
+  say "Do NOT continue: the tool on this stick is not the one you approved.
+Shut down and check the stick from another computer."
+  exit 1
+fi
+
+summary() {   # short readable summary of THIS run's report: verdict, every section, then what needs you
+  if [ -z "$VERDICT" ]; then        # no report from this run: never show an older one instead
+    { echo "NO RESULT: the check did not finish, so there is no report from this run."
+      echo "Nothing was changed. Last lines of its output:"; echo; tail -n 25 "$OUT/check.log"; } > "$OUT/summary.txt"
+    return
+  fi
+  python3 -I - "$REPORT" > "$OUT/summary.txt" <<'EOF'
+import gzip, json, os, sys
+r = json.load(gzip.open(sys.argv[1], "rt"))
+print(f"RESULT: {r.get('verdict')}      report: {os.path.basename(sys.argv[1])[:-8]}.txt on the stick\n")
+why = []
+for s in r["sections"]:
+    if s["status"] == "SKIP":
+        why.append(f"  {s['name']}: did not run ({s['summary']})")
+    for x in (s.get("full") or {}).get("incomplete_reasons", []):
+        why.append(f"  {s['name']}: {x}")
+    if "--- packages that could not be checked" in "\n".join(s["lines"]):
+        i = next(n for n, l in enumerate(s["lines"]) if l.startswith("--- packages that could not be checked"))
+        for l in s["lines"][i + 1:]:
+            if l.startswith("---"):
+                break
+            why.append(f"    could not check: {l[:140]}")
+if why and "INCOMPLETE" in (r.get("verdict") or ""):
+    print("WHY THE RESULT IS INCOMPLETE (these parts could NOT be checked):")
+    print("\n".join(why)); print()
+for s in r["sections"]:
+    print(f"[{s['status']:4}] {s['name']}: {s['summary']}")
+print()
+for s in r["sections"]:
+    if s["status"] in ("FAIL", "WARN"):
+        keep = [l for l in s["lines"] if any(w in l for w in ("FAIL", "CHANGED", "WEAKENED", "DIFFER", "differ",
+                "SYMLINK", "AMBIGUOUS", "UPDATE", "NEW", "---"))]
+        if keep:
+            print(f"=== {s['name']} ({s['status']})")
+            print("\n".join("  " + l[:150] for l in keep[:60]))
+            if len(keep) > 60:
+                print(f"  ... {len(keep) - 60} more lines in the full report")
+            print()
+EOF
+}
+
+outcome() {   # $1 = log of a restore/undo, $2 = title: what worked, what did NOT, and what to do
+  if ! grep -qE '^DONE:|^Undone\.|^Undo finished' "$1"; then      # it never got to the end
+    { echo "$2: THE REPAIR DID NOT RUN, OR STOPPED EARLY. Nothing below was confirmed."; echo
+      echo "Last lines of its output:"; tail -n 20 "$1"; } > "$OUT/outcome.txt"
+    show "$2" "$OUT/outcome.txt"; return 1
+  fi
+  { echo "$2"; echo
+    ok=$(grep -cE '^  restored ' "$1"); bad=$(grep -cE '^  FAILED |^NOT undone:' "$1")
+    echo "REPAIRED / PUT BACK: $ok"; grep -E '^  restored ' "$1" | sed 's/^  restored /   OK   /'
+    echo; echo "NOT REPAIRED: $bad"
+    grep -E '^  FAILED |^NOT undone:' "$1" | sed -e 's/^  FAILED /   FAIL /' -e 's/^NOT undone: /   FAIL /'
+    notes=$(awk '/^DONE:/{d=1; next} d && /^  / && !/^  (restored|FAILED) / {print}' "$1")
+    if [ -n "$notes" ]; then echo; echo "NOTES (things the repair did not touch, with the reason):"; echo "$notes"; fi
+    echo
+    if [ "$bad" != 0 ]; then
+      echo "What to do about the items NOT repaired: they need a manual fix. Keep this list (photo or"
+      echo "copy), then shut down and bring it, with the report on the stick, to your normal computer."
+    fi
+    if [ "${3:-repair}" = undo ]; then
+      echo "Undo does not save a new copy: to repair again, run the check and accept its repair plan."
+    else
+      echo "Every file that was changed was saved on the stick first: \"Undo the last repair\" puts it back."
+    fi
+  } > "$OUT/outcome.txt"
+  show "$2" "$OUT/outcome.txt"
+}
+
+repair_flow() {   # show the repair plan for THIS run's report; apply it only on YES to that exact plan
+  if bash "$W" restore --plan-only --report "$REPORT" > "$OUT/plan.txt" 2>&1; then
+    H=$(plan_hash "$OUT/plan.txt")
+    grep -v '^PLAN-HASH' "$OUT/plan.txt" > "$OUT/plan-show.txt"
+    show "Repair plan (nothing changed yet)" "$OUT/plan-show.txt"
+    if [ -n "$H" ] && askn "Apply this repair plan now?
+
+Every old file is saved on the stick first; you can undo it later.
+You will type your disk passphrase again (the disk is opened for writing)."; then
+      clear; RAN_REPAIR=1; bash "$W" restore --expect-plan "$H" --report "$REPORT" 2>&1 | tee "$OUT/restore.log"; pause
+      if outcome "$OUT/restore.log" "Repair result"; then
+        if ask "Check again now, to confirm the repair worked?"; then AGAIN=1; fi
+      elif ask "Check again now?"; then AGAIN=1; fi
+    fi
+  else
+    show "Repair is not possible automatically" "$OUT/plan.txt"
+  fi
+}
+
+# ---- 2. Check (repeated if you want to confirm a repair)
+wifi_pick() {   # text mode: choose a Wi-Fi network from a list, type its password, connect (only this live session)
+  command -v nmcli >/dev/null && command -v whiptail >/dev/null || return 1
+  nmcli radio wifi on >/dev/null 2>&1 || true
+  local nets=() names=() ssid sig pw choice i=0
+  while IFS= read -r line; do                    # "SIGNAL:SSID" (SSID last: it may contain ':')
+    sig=${line%%:*}; ssid=${line#*:}
+    [ -n "$ssid" ] || continue
+    i=$((i + 1)); nets+=("$i" "[$sig%] $ssid"); names[i]=$ssid
+  done < <(nmcli -t -e no -f SIGNAL,SSID dev wifi list --rescan yes 2>/dev/null | sort -t: -k1,1 -nr | awk -F: '!seen[substr($0, index($0, ":") + 1)]++' | head -n 15)
+  nets+=("H" "Other network (hidden: type its name)")
+  local rc=0
+  # '--': a network name starting with '-' must never be read as a whiptail option
+  choice=$(whiptail --title "$TITLE" --menu "Choose your Wi-Fi network:" 22 76 16 -- "${nets[@]}" 3>&1 1>&2 2>&3) || rc=$?
+  if [ $rc -ne 0 ]; then
+    [ $rc -eq 1 ] || [ $rc -eq 255 ] || say "The Wi-Fi list could not be shown (error $rc)."
+    return 1
+  fi
+  local hidden=no
+  if [ "$choice" = H ]; then
+    ssid=$(whiptail --title "$TITLE" --inputbox "Name of the hidden Wi-Fi network:" 10 76 -- "" 3>&1 1>&2 2>&3) || return 1
+    [ -n "$ssid" ] || return 1
+    hidden=yes
+  else
+    [[ "$choice" =~ ^[0-9]+$ ]] && [ -n "${names[choice]:-}" ] || return 1
+    ssid=${names[choice]}
+  fi
+  pw=$(whiptail --title "$TITLE" --passwordbox "Password for the Wi-Fi network:
+$ssid" 10 76 3>&1 1>&2 2>&3) || return 1
+  nmcli dev wifi connect "$ssid" password "$pw" hidden "$hidden" >/dev/null 2>&1 \
+    || { say "Could not connect to $ssid (wrong password?)."; return 1; }
+  sleep 3
+}
+
+check_round() {
+  NETHOST=$(python3 -I -c "import json,os,sys,urllib.parse;p=sys.argv[1];d=json.load(open(p)) if os.path.exists(p) else {};print(urllib.parse.urlparse((d.get('archives') or [{'url':'https://archive.ubuntu.com/ubuntu'}])[0]['url']).hostname)" "$DIR/profile.json" 2>/dev/null || echo archive.ubuntu.com)
+  while ! getent hosts "$NETHOST" >/dev/null 2>&1; do
+    if [ "${INTEGRITY_TEXT:-}" = 1 ]; then
+      if ! ask "No internet connection.
+
+Connect to Wi-Fi now? (a list of networks follows)
+NO = check without internet (the result will be INCOMPLETE)."; then break; fi
+      wifi_pick || true
+      continue
+    fi
+    if ! ask "No internet connection.
+
+Connect to Wi-Fi (top right corner), then choose YES to try again.
+NO = check without internet (the result will be INCOMPLETE)."; then break; fi
+  done
+  clear
+  START=$(date +%s)
+  bash "$W" check 2>&1 | tee "$OUT/check.log"
+  DID_CHECK=1
+  # The report THIS check wrote (its last line names it): every later step acts on exactly that one.
+  REPORT=$(sed -n 's/^Full report: \(.*\)\.txt$/\1.json.gz/p' "$OUT/check.log" | tail -n 1)
+  INFO=$(report_info); VERDICT=${INFO%%|*}
+  summary
+  pause
+  show "Result: ${VERDICT:-no result (see the terminal)}" "$OUT/summary.txt"
+
+  if [ -z "${VERDICT:-}" ]; then
+    say "The check did not finish (see the terminal). Nothing was changed."
+  elif [[ "$INFO" == *"|RULES-ONLY" ]] && ask "The only problem: YOUR RULES FILE (CLAUDE.md) CHANGED.
+
+If YOU changed it on purpose, choose YES to see the change and approve it.
+NO = treat it as tampering (you will be offered to put back the approved copy)."; then
+    if bash "$W" accept --plan-only --report "$REPORT" > "$OUT/plan.txt" 2>&1 && H=$(plan_hash "$OUT/plan.txt"); then
+      grep -v '^PLAN-HASH' "$OUT/plan.txt" > "$OUT/plan-show.txt"
+      show "Your rules change and everything else this approves" "$OUT/plan-show.txt"
+      if askn "Approve the NEW rules (and the rest of the list) as your trusted state?"; then
+        clear; bash "$W" accept --expect-plan "$H" --report "$REPORT" 2>&1 | tee "$OUT/accept.log"; pause
+        if grep -q '^Accepted:' "$OUT/accept.log"; then say "Approved and recorded on the stick."
+        else say "NOT approved (see the terminal). Nothing was changed."; fi
+      fi
+    else
+      show "Cannot approve now" "$OUT/plan.txt"
+    fi
+  elif [[ "$VERDICT" == FAIL* ]]; then
+    say "PROBLEMS WERE FOUND (FAIL).
+
+Do not approve anything now. Next you can see a repair plan: nothing is
+changed unless you say YES to that exact plan."
+    repair_flow
+  elif [[ "$VERDICT" == OK ]]; then
+    say "Everything is proven or approved, and nothing changed since your last approval."
+  else
+    if [[ "$INFO" == *"|BOOT"* ]]; then
+      say "WARNING: BOOT FILES CHANGED IN A WAY UPDATES DO NOT EXPLAIN.
+
+Files that start your computer (bootloader or initrd) contain content that
+no package and no earlier approval explains, or they changed although no
+package changed. This can be tampering. Next you can see a repair plan that
+puts back the approved copies."
+      RAN_REPAIR=0; repair_flow
+      if [ "$RAN_REPAIR" = 1 ]; then      # this report is from BEFORE the repair: never approve from it
+        [ "$AGAIN" = 1 ] || say "Nothing else is approved now: the report is from before the repair.
+Run the check again (start the stick again) before approving anything."
+        return
+      fi
+    fi
+    if ask "Some items are NEW or CHANGED (WARN).
+
+Do you want to see what approving them would record?
+(The list shows EVERYTHING that would be approved, in full.)"; then
+      if bash "$W" accept --plan-only --report "$REPORT" > "$OUT/plan.txt" 2>&1; then
+        H=$(plan_hash "$OUT/plan.txt")
+        grep -v '^PLAN-HASH' "$OUT/plan.txt" > "$OUT/plan-show.txt"
+        show "Approve? (nothing changed yet)" "$OUT/plan-show.txt"
+        if [ -n "$H" ] && askn "Approve this as your trusted state?
+
+Only say YES if every NEW / CHANGED item in the report is something
+you did yourself (updates, settings, your own programs)."; then
+          clear; bash "$W" accept --expect-plan "$H" --report "$REPORT" 2>&1 | tee "$OUT/accept.log"; pause
+          if grep -q '^Accepted:' "$OUT/accept.log"; then say "Approved and recorded on the stick."
+          else say "NOT approved (see the terminal). Nothing was changed."; fi
+        fi
+      else
+        show "Cannot approve now" "$OUT/plan.txt"
+      fi
+    fi
+  fi
+}
+
+# Interrupted (Ctrl+C, terminal closed)? Never leave the disk unlocked.
+on_interrupt() { trap - INT TERM HUP; echo; echo "Interrupted: locking the disk ..."; bash "$W" close || true; exit 130; }
+trap on_interrupt INT TERM HUP
+DID_CHECK=0; AGAIN=0
+if ask "Check this computer now?
+
+It takes 30-90 minutes and needs the internet (Wi-Fi: top right corner).
+You will type your disk passphrase once (the letters do not show)."; then
+  AGAIN=1
+fi
+while [ "$AGAIN" = 1 ]; do
+  AGAIN=0
+  check_round
+done
+
+# ---- 3. Undo a repair (only offered when no check ran now)
+# the newest repair by the stick's own counter (never by the clock), and whether it was already undone
+LAST_REPAIR=$(python3 -I "$DIR/integrity.py" last-repair --usb "$DIR" 2>/dev/null || true)
+if [ $DID_CHECK = 0 ] && [ -n "$LAST_REPAIR" ] && [[ "$LAST_REPAIR" != *" undone" ]]; then
+  if askn "Undo the last repair (restore)?"; then
+    if bash "$W" undo --plan-only > "$OUT/plan.txt" 2>&1; then
+      H=$(plan_hash "$OUT/plan.txt")
+      grep -v '^PLAN-HASH' "$OUT/plan.txt" > "$OUT/plan-show.txt"
+      show "Undo plan (nothing changed yet)" "$OUT/plan-show.txt"
+      if [ -n "$H" ] && askn "Undo exactly this?"; then
+        clear; bash "$W" undo --expect-plan "$H" 2>&1 | tee "$OUT/undo.log"; pause
+        outcome "$OUT/undo.log" "Undo result" undo
+      fi
+    else
+      show "Cannot undo" "$OUT/plan.txt"
+    fi
+  fi
+fi
+
+# ---- 4. Finish
+trap - INT TERM HUP
+if ask "Lock the disk and shut down now?
+
+(NO = lock the disk and stay in this live session)"; then
+  clear
+  if ! bash "$W" close; then
+    say "The disk could NOT be fully locked (see the terminal). Shutting down locks it anyway:
+the live system keeps nothing. Choose OK to shut down."
+  fi
+  save_session; trap - EXIT; sync; sleep 2; systemctl poweroff
+else
+  clear
+  if bash "$W" close; then echo "The internal disk is locked."
+  else echo "WARNING: the internal disk is NOT fully locked (see above). Shut down to be sure it is locked."; fi
+  echo "To start again:  sudo bash $DIR/start"
+fi

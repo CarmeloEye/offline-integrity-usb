@@ -1,0 +1,38 @@
+# Integrity stick: boot ONLY from this stick. (The ISO's own GRUB would otherwise take the menu from the FIRST
+# disk that has /.disk/info - possibly your internal disk.) GRUB reads this file from the stick's EFI partition.
+# GRUB read this file from the partition named in $prefix / $root: the stick's EFI partition (hdN,gpt2).
+set sdisk=""
+regexp --set=1:sdisk '^\(?(hd[0-9]+),gpt2\)?' "$prefix"
+if [ -z "$sdisk" ]; then regexp --set=1:sdisk '^\(?(hd[0-9]+),gpt2\)?$' "$root"; fi
+set here="$prefix"
+set root=($sdisk,gpt1)
+set prefix=($sdisk,gpt2)/boot/grub
+if [ -z "$sdisk" -o ! -e /.disk/info -o ! -e /casper/vmlinuz -o ! -e /casper/initrd -o ! -e $prefix/casper.img ]; then
+    echo "The Ubuntu part of THIS stick was not found (started from: $here). Do not continue: shut down."
+    sleep 600
+    halt
+fi
+
+set timeout=15
+loadfont unicode
+set menu_color_normal=white/black
+set menu_color_highlight=black/light-gray
+
+set default=0
+menuentry "Integrity check - text mode  (integrity stick: boots only from this stick)" {
+    linux  /casper/vmlinuz live-media=@MEDIA@ integrity-text systemd.unit=multi-user.target @KBD@ ---
+    initrd /casper/initrd ($sdisk,gpt2)/boot/grub/casper.img
+}
+menuentry "Try or Install Ubuntu  (integrity stick: boots only from this stick)" {
+    set gfxpayload=keep
+    linux  /casper/vmlinuz live-media=@MEDIA@ @KBD@ --- quiet splash
+    initrd /casper/initrd ($sdisk,gpt2)/boot/grub/casper.img
+}
+menuentry "Ubuntu (safe graphics)  (integrity stick: boots only from this stick)" {
+    set gfxpayload=keep
+    linux  /casper/vmlinuz live-media=@MEDIA@ @KBD@ nomodeset --- quiet splash
+    initrd /casper/initrd ($sdisk,gpt2)/boot/grub/casper.img
+}
+menuentry 'UEFI Firmware Settings' {
+    fwsetup
+}

@@ -1,0 +1,14 @@
+# Private, never committed: what a stick records about a computer and its runs
+reports/
+sessions/
+report/
+restore-backups/
+baseline/
+reference/
+config.json
+integrity-card.txt
+*.iso
+SHA256SUMS*
+*-findings.json
+__pycache__/
+*.pyc

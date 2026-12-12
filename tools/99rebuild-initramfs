@@ -1,0 +1,6 @@
+// Rebuild the initrd (boot image) after package changes.
+// Reason: some initrd generators (e.g. dracut on recent Ubuntu) do not rebuild the initrd when a library inside
+// it (expat, zstd, openssl, util-linux, ...) gets a security update, so the passphrase prompt keeps running old
+// code. Runs only when the package database is newer than the newest initrd. Never makes an update fail.
+// To undo: sudo rm /etc/apt/apt.conf.d/99rebuild-initramfs
+DPkg::Post-Invoke { "n=$(ls -t /boot/initrd.img-* 2>/dev/null | head -n1); if [ -x /usr/sbin/update-initramfs ] && [ x$n != x ] && [ /var/lib/dpkg/status -nt $n ]; then echo 'Rebuilding the initrd for the updated packages...'; /usr/sbin/update-initramfs -u -k all >/dev/null 2>&1 || echo 'initrd rebuild FAILED (the update itself is fine): run  sudo update-initramfs -u -k all'; fi"; };

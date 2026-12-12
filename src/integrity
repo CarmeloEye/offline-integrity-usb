@@ -1,0 +1,179 @@
+#!/bin/bash
+# Run from the live USB (stick mounted at /mnt):   sudo bash /mnt/integrity check   (or the guided:  sudo bash /mnt/start)
+#   check    unlock the internal disk READ-ONLY, check it, write a report to this stick
+#   accept   record the current state as trusted (only after reading a full check report)
+#   restore  put back rules/Claude config, tampered package files, flagged boot files
+#            (shows the plan, asks once, saves every old file to this stick first)
+#   undo     reverse the last restore (or: undo <stamp>)
+#   close    unmount and lock the internal disk again
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "$EUID" -eq 0 ] || exec sudo bash "$0" "$@"
+DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+CMD=${1:-check}; shift || true
+T=/run/integrity-target          # RAM, never inside the stick's folder
+MAP=integrity_root
+RUN=/run/integrity-tool
+
+# Only from the live USB: its root is an overlay; the installed system's root is not.
+if [ "$(findmnt -no FSTYPE /)" != overlay ]; then
+  echo "This is not the live USB system (root is not an overlay). Refusing: the check is only trustworthy from the USB." >&2
+  exit 1
+fi
+
+# Run the tool from a root-only copy in RAM, made BEFORE anything from the disk is mounted.
+# Mounting cannot then replace the code that runs, and the fingerprint is of what really runs.
+STICK_SRC=$(findmnt -no SOURCE -T "$DIR")
+rm -rf "$RUN"; install -d -m 700 "$RUN"
+install -m 600 "$DIR/integrity.py" "$DIR/config.json" "$RUN/"
+[ -f "$DIR/profile.json" ] && install -m 600 "$DIR/profile.json" "$RUN/"
+install -m 700 "$DIR/integrity" "$RUN/"
+[ -f "$DIR/start" ] && install -m 700 "$DIR/start" "$RUN/"
+cfg() { python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$RUN/config.json" "$1"; }
+cfgo() { python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2], sys.argv[3]))" "$RUN/config.json" "$1" "${2:-}"; }
+# Disk layout recorded at build time: luks-lvm (LUKS with LVM inside; the default of older sticks), luks (root
+# filesystem directly inside LUKS) or plain (no encryption). /boot may be on its own partition or not.
+LAYOUT=$(cfgo layout luks-lvm)
+case "$LAYOUT" in luks-lvm|luks|plain) ;; *) echo "Unknown disk layout '$LAYOUT' in config.json. Refusing." >&2; exit 1 ;; esac
+fail() { echo "$*" >&2; exit 1; }
+# Every ID on your disk can be forged by whoever controlled it, so each one must match exactly ONE
+# device, on the one physical disk recorded at build time, with the recorded partition IDs.
+one_dev() { local d; d=$(blkid -c /dev/null -o device -t "UUID=$1" 2>/dev/null | sort -u)
+            [ -n "$d" ] && [ "$(printf '%s\n' "$d" | wc -l)" = 1 ] && realpath -e "$d"; }
+on_disk() { [ "$(lsblk -dno PARTUUID "$1")" = "$2" ] && [ "/dev/$(lsblk -dno PKNAME "$1")" = "$DISK" ]; }
+echo "Tool fingerprint: $({ cat "$RUN/integrity.py" "$RUN/integrity" "$RUN/config.json" "$RUN/start" 2>/dev/null; cat "$RUN/profile.json" 2>/dev/null || true; } | sha256sum | cut -c1-16)"
+echo "  (compare with the one you noted at build time; the real protection is never plugging this"
+echo "   stick into the running computer except to rebuild it)"
+
+# close comes BEFORE the identity checks: locking the disk must work even when a check below would refuse.
+close() {
+  local ok=1
+  for m in "$T/boot/efi" "$T/boot" "$T"; do
+    if [ ! -L "$m" ] && mountpoint -q "$m"; then umount "$m" || { echo "could not unmount $m" >&2; ok=0; }; fi
+  done
+  if [ -e "/dev/mapper/$MAP" ]; then
+    # The live desktop may have mounted volumes from the unlocked disk on its own: unmount every
+    # mount of anything inside it, deactivate its volumes, then lock it (a few tries: udev may lag).
+    for d in $(lsblk -nrpo NAME "/dev/mapper/$MAP" | tail -n +2); do
+      { findmnt -rno TARGET -S "$d" || true; } | while read -r mp; do umount "$mp" || echo "could not unmount $mp" >&2; done
+    done
+    # Deactivate the volumes inside, then lock - retried as a whole: right after an unmount the kernel
+    # may still hold the volume for a moment. (The live system's LVM "devices file" may not list your disk.)
+    locked=0
+    for _ in 1 2 3 4 5; do
+      udevadm settle
+      [ "$LAYOUT" = luks-lvm ] && { vgchange -an --config 'devices { use_devicesfile = 0 }' --select "vg_uuid=$(cfg vg_uuid)" >/dev/null 2>&1 || true; }
+      for d in $(lsblk -nro NAME,TYPE "/dev/mapper/$MAP" 2>/dev/null | awk '$2=="lvm"{print $1}'); do
+        dmsetup remove "$d" 2>/dev/null || true
+      done
+      if cryptsetup close "$MAP" 2>/dev/null; then locked=1; break; fi
+      sleep 2
+    done
+    if [ $locked = 0 ]; then
+      ok=0; echo "could not lock the disk. Still using it:" >&2
+      lsblk -o NAME,TYPE,MOUNTPOINTS "/dev/mapper/$MAP" >&2 || true
+      echo "Open counts and holders (for diagnosis):" >&2
+      dmsetup info -c -o name,open,attr >&2 2>/dev/null || true
+      for d in $(lsblk -nrpo NAME "/dev/mapper/$MAP"); do
+        fuser -vm "$d" 2>&1 | sed 's/^/   /' >&2 || true
+        find "/sys/block/$(basename "$(readlink -f "$d")")/holders" -mindepth 1 -printf '   held by: %f\n' >&2 2>/dev/null || true
+      done
+      echo "(shutting down locks it anyway: the live system keeps nothing)" >&2
+    fi
+  fi
+  rm -f /run/integrity-mode
+  if [ $ok = 1 ]; then echo "Internal disk unmounted and locked."; else echo "Internal disk is NOT fully closed (see above)." >&2; return 1; fi
+}
+[ "$CMD" = close ] && { close; exit $?; }
+
+if [ "$LAYOUT" = plain ]; then             # no encryption: the root partition itself is the anchor
+  LUKS_DEV=""
+  ROOTPART=$(one_dev "$(cfg root_uuid)") || fail "Your root partition was not found exactly once (missing, or a second one with the same ID exists - a possible decoy). Refusing."
+  DISK=/dev/$(lsblk -dno PKNAME "$ROOTPART")
+  ANCHOR=$ROOTPART; ANCHOR_PU=$(cfg root_partuuid)
+else
+  LUKS_DEV=$(one_dev "$(cfg luks_uuid)") || fail "Your encrypted partition was not found exactly once (missing, or a second one with the same ID exists - a possible decoy). Refusing."
+  DISK=/dev/$(lsblk -dno PKNAME "$LUKS_DEV")
+  ANCHOR=$LUKS_DEV; ANCHOR_PU=$(cfg luks_partuuid)
+fi
+[ "$(lsblk -dno SERIAL,MODEL "$DISK" | tr -s ' ' | sed 's/ *$//')" = "$(cfg disk_id)" ] \
+  || fail "Your system partition is not on the disk recorded at build time ($(cfg disk_id)). Refusing."
+on_disk "$ANCHOR" "$ANCHOR_PU" || fail "Your system partition's partition ID changed since build time. Refusing."
+if [ -n "$LUKS_DEV" ] && [ -e "$LUKS_DEV" ]; then
+  for h in $(lsblk -nro NAME "$LUKS_DEV" | tail -n +2); do
+    if [ "$h" != "$MAP" ] && [ "$(lsblk -nro TYPE "/dev/mapper/$h" 2>/dev/null | head -1)" = crypt ]; then
+      echo "Your disk is already unlocked by something else (/dev/mapper/$h). Refusing." >&2; exit 1
+    fi
+  done
+fi
+
+
+# A mount point taken from the (possibly tampered) disk must be a real folder exactly where expected:
+# a symlink there would let the disk mount itself over this stick or over the live system.
+real_dir() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(realpath -e "$1")" = "$1" ]; }
+
+case "$CMD" in restore|undo) WANT=rw ;; *) WANT=ro ;; esac
+case " $* " in *" --plan-only "*) WANT=ro ;; esac   # showing a plan never needs write access
+if mountpoint -q "$T" && [ "$(cat /run/integrity-mode 2>/dev/null)" != "$WANT" ]; then close >/dev/null; fi
+if ! mountpoint -q "$T"; then
+  mkdir -p "$T"
+  if [ -n "$LUKS_DEV" ] && [ ! -e "/dev/mapper/$MAP" ]; then
+    echo "Unlocking the internal disk $( [ $WANT = ro ] && echo READ-ONLY || echo "READ-WRITE for $CMD") (enter your disk passphrase):"
+    if [ $WANT = ro ]; then cryptsetup open --readonly "$LUKS_DEV" "$MAP"; else cryptsetup open "$LUKS_DEV" "$MAP"; fi
+  fi
+  if [ "$LAYOUT" = luks-lvm ]; then
+    NODF=(--config 'devices { use_devicesfile = 0 }')    # the live system's LVM devices file does not list your disk
+    if [ $WANT = ro ]; then
+      vgchange -ay --readonly "${NODF[@]}" --select "vg_uuid=$(cfg vg_uuid)" >/dev/null 2>&1 \
+        || vgchange -ay "${NODF[@]}" --select "vg_uuid=$(cfg vg_uuid)" >/dev/null   # still safe: the disk below is read-only
+    else vgchange -ay "${NODF[@]}" --select "vg_uuid=$(cfg vg_uuid)" >/dev/null; fi
+  fi
+  udevadm settle
+  bad() { echo "$*" >&2; close >/dev/null; exit 1; }
+  ROOTFS=$(one_dev "$(cfg root_uuid)") || bad "Your root filesystem ID is not found exactly once (possible decoy). Refusing."
+  case "$LAYOUT" in
+    luks-lvm)
+      LVP=$(lvs --noheadings -o lv_dm_path --select "lv_uuid=$(cfg root_lv_uuid)" 2>/dev/null | tr -d ' ')
+      { [ -n "$LVP" ] && [ "$(realpath -e "$LVP")" = "$ROOTFS" ] && lsblk -nslpo NAME "$ROOTFS" | grep -qx "/dev/mapper/$MAP"; } \
+        || bad "The root filesystem is not the recorded volume inside your unlocked disk. Refusing." ;;
+    luks)
+      [ "$ROOTFS" = "$(realpath -e "/dev/mapper/$MAP")" ] \
+        || bad "The root filesystem is not the one inside your unlocked disk. Refusing." ;;
+    plain)
+      [ "$ROOTFS" = "$ROOTPART" ] || bad "The root filesystem is not the recorded root partition. Refusing." ;;
+  esac
+  [ "$(lsblk -dno FSTYPE "$ROOTFS")" = ext4 ] || bad "The root filesystem is not ext4 (only ext4 can be mounted strictly read-only here). Refusing."
+  if [ -n "$(cfgo boot_uuid)" ]; then
+    { BOOTFS=$(one_dev "$(cfg boot_uuid)") && on_disk "$BOOTFS" "$(cfg boot_partuuid)"; } \
+      || bad "/boot is not found exactly once on the recorded disk with the recorded partition ID. Refusing."
+  else
+    BOOTFS=""                                   # /boot is a folder of the root filesystem
+  fi
+  { EFIFS=$(one_dev "$(cfg efi_uuid)") && on_disk "$EFIFS" "$(cfg efi_partuuid)"; } \
+    || bad "The EFI partition is not found exactly once on the recorded disk with the recorded partition ID. Refusing."
+  for fs in "$ROOTFS" ${BOOTFS:+"$BOOTFS"}; do
+    if dumpe2fs -h "$fs" 2>/dev/null | grep -q needs_recovery; then
+      echo "$fs was not shut down cleanly (its journal has unfinished writes). Boot your installed system once," >&2
+      echo "shut it down normally, then try again. (Otherwise check and restore would see different states.)" >&2
+      close >/dev/null; exit 1
+    fi
+  done
+  OPT="nodev,nosuid,noexec"; [ $WANT = ro ] && EXT="ro,noload,$OPT" || EXT="$OPT"; [ $WANT = ro ] && VF="ro,$OPT" || VF="$OPT"
+  real_dir "$T" || { echo "$T is not a plain folder. Refusing." >&2; exit 1; }
+  mount --no-canonicalize -o "$EXT" "$ROOTFS" "$T"
+  real_dir "$T/boot" || { echo "/boot on your disk is not a plain folder (symlink?). Refusing - this is suspicious." >&2; close >/dev/null; exit 1; }
+  [ -n "$BOOTFS" ] && mount --no-canonicalize -o "$EXT" "$BOOTFS" "$T/boot"
+  real_dir "$T/boot/efi" || { echo "/boot/efi on your disk is not a plain folder (symlink?). Refusing - this is suspicious." >&2; close >/dev/null; exit 1; }
+  mount --no-canonicalize -o "$VF" "$EFIFS" "$T/boot/efi"
+  echo "$WANT" > /run/integrity-mode
+fi
+if [ "$(findmnt -no SOURCE -T "$DIR")" != "$STICK_SRC" ]; then
+  echo "The stick's folder changed after mounting your disk. Refusing - this is suspicious." >&2; close >/dev/null; exit 1
+fi
+
+set +e
+python3 -I "$RUN/integrity.py" "$CMD" --root "$T" --usb "$DIR" "$@"
+rc=$?
+sync
+echo "When you are done:  sudo bash $DIR/integrity close   (then shut down and remove the stick)"
+exit $rc

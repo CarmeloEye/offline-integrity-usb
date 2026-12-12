@@ -1,0 +1,21 @@
+{
+  "id": "mint", "name": "Linux Mint", "status": "EXPERIMENTAL: implemented and unit-tested, not yet run on a real boot",
+  "codename_key": "UBUNTU_CODENAME",
+  "keyring": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+  "components": "main restricted universe multiverse",
+  "archives": [
+    {"url": "https://archive.ubuntu.com/ubuntu", "suites": ["{c}", "{c}-updates", "{c}-backports"]},
+    {"url": "https://security.ubuntu.com/ubuntu", "suites": ["{c}-security"]},
+    {"url": "https://packages.linuxmint.com", "suites": ["{v}"], "components": "main upstream import backport",
+     "keyring": "/usr/share/keyrings/linuxmint-keyring.gpg"}
+  ],
+  "snapshot": [
+    {"url": "https://snapshot.ubuntu.com/ubuntu/{stamp}", "suite": "{c}-updates"},
+    {"url": "https://snapshot.ubuntu.com/ubuntu/{stamp}", "suite": "{c}-security"}
+  ],
+  "official_hosts_regex": "//([a-z]{2}\\.)?(archive|security|ports|esm)\\.ubuntu\\.com|//packages\\.linuxmint\\.com",
+  "esm_marker": "esm",
+  "phased_updates": true,
+  "live": "casper", "initramfs": "initramfs-tools",
+  "notes": "Mint = Ubuntu base archive ({c} = UBUNTU_CODENAME) + Mint's own signed repository ({v} = Mint codename). Older Mint package versions cannot be fetched from a snapshot archive (Mint has none): they show as 'cannot be verified'."
+}

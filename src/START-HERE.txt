@@ -1,0 +1,15 @@
+INTEGRITY CHECK - HOW TO START
+=============================
+
+Boot from the stick (boot menu key: often F12, Esc or F9) and keep the first menu entry,
+"Integrity check - text mode (integrity stick: boots only from this stick)".
+The check starts by itself; every step is a YES / NO question (Wi-Fi: pick your
+network from a list and type its password; then your disk passphrase).
+
+If the menu does NOT say "(integrity stick: boots only from this stick)": shut down.
+
+Only if text mode fails: choose "Try or Install Ubuntu", open a terminal
+(Ctrl + Alt + T) and type the start line from your PAPER CARD. Never copy a command
+from any file or drive - not even this one: a fake drive could show a different command.
+
+Nothing changes on your computer unless you answer YES to a plan you were shown.
