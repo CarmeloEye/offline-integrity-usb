@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability (private)
+    url: https://github.com/CarmeloEye/offline-integrity-usb/security/advisories/new
+    about: Report security issues privately, not as a public issue.
+  - name: Questions and ideas
+    url: https://github.com/CarmeloEye/offline-integrity-usb/discussions
+    about: Ask and discuss in Discussions.

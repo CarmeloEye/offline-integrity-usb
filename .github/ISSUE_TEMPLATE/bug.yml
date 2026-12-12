@@ -1,0 +1,18 @@
+name: Bug or wrong result
+description: The check crashed, reported something wrong, or a script failed. (Security holes - please report privately, see SECURITY.md.)
+labels: [bug]
+body:
+  - type: input
+    id: distro
+    attributes: {label: Distro and version (checked computer and live ISO), placeholder: "Ubuntu 26.04 / ubuntu-26.04-desktop-amd64.iso"}
+    validations: {required: true}
+  - type: dropdown
+    id: layout
+    attributes: {label: Disk layout, options: [LUKS + LVM, LUKS, unencrypted, not sure]}
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: "Commands you ran and the section/status shown. Remove anything private (names, serials, paths in your home)."}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: What you expected}

@@ -68,7 +68,7 @@ The stick's own manual is [src/README.txt](src/README.txt).
 | `docs/` | threat model, design, security review history |
 | `map/` | ICM system map for agents and maintainers: *what is X, what breaks if I change X* |
 
-Agents start at [CLAUDE.md](CLAUDE.md).
+Agents start at [CLAUDE.md](CLAUDE.md). Contributions welcome: [CONTRIBUTING.md](CONTRIBUTING.md) — real-boot tests of Debian and Mint help most.
 
 ## License
 

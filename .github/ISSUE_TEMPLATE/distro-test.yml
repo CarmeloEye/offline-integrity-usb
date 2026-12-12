@@ -1,0 +1,15 @@
+name: Real-boot test report
+description: You built a stick and ran a check on a distro - tell us how it went (good or bad).
+labels: [real-boot-test]
+body:
+  - type: input
+    id: distro
+    attributes: {label: Distro, version and live ISO file name}
+    validations: {required: true}
+  - type: dropdown
+    id: result
+    attributes: {label: Overall result, options: [OK, WARN, FAIL, INCOMPLETE, crashed or did not start]}
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes: {label: What happened, description: "Build, boot, network, unlock, sections that were WARN/FAIL/SKIP. Remove anything private."}
