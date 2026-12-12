@@ -1,6 +1,6 @@
 """Regression tests for review-3 findings C1-C14, the 3 low findings, and the new firmware check.
 Run: python3 -I review3_regress.py <path to integrity.py>"""
-import errno, gzip, importlib.util, io, json, lzma, os, shutil, socket, stat, sys, tempfile, time, types, zlib
+import subprocess, errno, gzip, importlib.util, io, json, lzma, os, shutil, socket, stat, sys, tempfile, time, types, zlib
 
 spec = importlib.util.spec_from_file_location("I", sys.argv[1]); I = importlib.util.module_from_spec(spec); spec.loader.exec_module(I)
 W = tempfile.mkdtemp(prefix="r3-")
@@ -254,9 +254,10 @@ I.EXC.approved, I.EXC.items = {}, {}
 I._fwupd_refresh = lambda: True       # a refresh as a normal user is refused; the stick runs it as root
 rep = I.Report(True); I.check_firmware(rep, "/")
 s = rep.sections[0]
-REAL_FW = s["status"] != "SKIP"                  # CI machines (VMs) have no firmware fwupd can read
-if not REAL_FW:
-    print(f"   [SKIP] real-firmware tests: {s['summary']}")
+VIRT = subprocess.run(["systemd-detect-virt", "-q"]).returncode == 0 if shutil.which("systemd-detect-virt") else True
+REAL_FW = s["status"] != "SKIP" and not VIRT and os.path.isdir("/sys/firmware/efi")   # real UEFI hardware only:
+if not REAL_FW:                                                                         # a VM's fwupd answers vary per run
+    print(f"   [SKIP] real-firmware tests (need real UEFI hardware): {s['summary']}")
 orig = I._fwupd_json
 
 
