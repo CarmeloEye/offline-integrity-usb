@@ -60,9 +60,13 @@ I.FILE_PKG.update({"/usr/bin/pkexec": "pkexec", "/usr/bin/ssh-agent": "openssh-c
                    "/usr/bin/mandb": "man-db"})
 open(W + "/empty-statoverride", "w").close()
 I._STATOVR.update(lines=[], usable=True, verdict="approved")
-res("C11 real pkexec script still explains 4755", bool(I._mode_source("/", "/usr/bin/pkexec", 0o4755)))
-res("C11 real ssh-agent script still explains 2755", bool(I._mode_source("/", "/usr/bin/ssh-agent", 0o2755)))
-res("C11 real fuse3 script still explains 4755", bool(I._mode_source("/", "/usr/bin/fusermount3", 0o4755)))
+ON_REFERENCE = 'VERSION_ID="26.04"' in open("/etc/os-release").read() and os.path.exists("/var/lib/dpkg/info/pkexec.postinst")
+if ON_REFERENCE:                               # real install scripts of Ubuntu 26.04
+    res("C11 real pkexec script still explains 4755", bool(I._mode_source("/", "/usr/bin/pkexec", 0o4755)))
+    res("C11 real ssh-agent script still explains 2755", bool(I._mode_source("/", "/usr/bin/ssh-agent", 0o2755)))
+    res("C11 real fuse3 script still explains 4755", bool(I._mode_source("/", "/usr/bin/fusermount3", 0o4755)))
+else:
+    print("   [SKIP] C11 real install-script tests run on Ubuntu 26.04 only")
 res("C11 man-db's loose 'mode=6755' no longer explains SUID on mandb", I._mode_source("/", "/usr/bin/mandb", 0o6755) is None)
 
 # ---- C12 .pyc under /etc is listed (the bytecode check does not walk /etc)

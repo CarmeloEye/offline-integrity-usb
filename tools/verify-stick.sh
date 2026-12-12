@@ -23,7 +23,7 @@ trap 'set +e; [ -n "$M" ] && mountpoint -q "$M" && umount "$M"; [ -n "$M" ] && r
 echo "== 1/4 Find the stick and open its INTEGRITY partition read-only"
 PARTS=$(for d in $(lsblk -dno NAME,TRAN | awk '$2=="usb"{print $1}'); do
           lsblk -lnpo NAME,PARTLABEL "/dev/$d" | awk '$2=="INTEGRITY"{print $1}'; done)
-[ -n "$PARTS" ] && [ "$(echo "$PARTS" | wc -l)" = 1 ] || { echo "   Need exactly one integrity stick plugged in." >&2; exit 1; }
+{ [ -n "$PARTS" ] && [ "$(echo "$PARTS" | wc -l)" = 1 ]; } || { echo "   Need exactly one integrity stick plugged in." >&2; exit 1; }
 DEV=/dev/$(lsblk -dno PKNAME "$PARTS")
 echo "   $DEV ($(lsblk -dno MODEL,SIZE "$DEV" | tr -s ' '))"
 # The desktop may have auto-mounted the INTEGRITY partition (possibly writable): unmount it first, so
@@ -65,7 +65,7 @@ echo "== 3/4 Live part of the stick vs the signed ISO (reads the whole ISO, a fe
 # boot ONLY from itself (built here again for this stick's USB id and keyboard, and compared file by file).
 BYID=$(for l in /dev/disk/by-id/usb-*; do case "$l" in *-part*) continue;; esac
          [ "$(readlink -f "$l")" = "$DEV" ] && basename "$l"; done || true)
-[ -n "$BYID" ] && [ "$(echo "$BYID" | wc -l)" = 1 ] || { echo "   Cannot tell the stick's USB id. Stopping." >&2; exit 1; }
+{ [ -n "$BYID" ] && [ "$(echo "$BYID" | wc -l)" = 1 ]; } || { echo "   Cannot tell the stick's USB id. Stopping." >&2; exit 1; }
 if [ "$LIVE" = casper ]; then
   KB_LAYOUT=$KB_LAYOUT KB_VARIANT=$KB_VARIANT bash "$SRC/stick-boot/make-stick-boot.sh" "$BYID" "$PIN" >/dev/null
 fi

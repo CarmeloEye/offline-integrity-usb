@@ -2060,7 +2060,11 @@ def _decompress_one(buf, pos, budget):
     elif m[:3] == b"BZh":
         d = bz2.BZ2Decompressor()
     elif m[:4] == b"\x28\xb5\x2f\xfd":
-        from compression import zstd
+        try:
+            from compression import zstd            # Python 3.14+ (Ubuntu 26.04 live)
+        except ImportError:
+            raise ValueError(f"zstd stream at offset {pos}, but this live system's Python has no zstd decoder "
+                             f"(needs Python 3.14+): cannot verify") from None
         d = zstd.ZstdDecompressor()
     else:
         raise ValueError(f"unknown or unsupported data at offset {pos} (bytes {m.hex()}): cannot verify")

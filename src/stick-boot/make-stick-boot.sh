@@ -12,7 +12,7 @@ set -euo pipefail
 ID=$1; OUT=$2; HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 # keyboard of the computer the stick checks (from the stick's config.json; default US), active from boot on
 KBL=${KB_LAYOUT:-us}; KBV=${KB_VARIANT:-}
-[[ "$KBL" =~ ^[a-z0-9_]{1,16}$ ]] && [[ "$KBV" =~ ^[a-z0-9_]{0,32}$ ]] || { echo "Bad keyboard layout/variant: '$KBL' '$KBV'" >&2; exit 1; }
+{ [[ "$KBL" =~ ^[a-z0-9_]{1,16}$ ]] && [[ "$KBV" =~ ^[a-z0-9_]{0,32}$ ]]; } || { echo "Bad keyboard layout/variant: '$KBL' '$KBV'" >&2; exit 1; }
 KBD="keyboard-configuration/layoutcode=$KBL${KBV:+ keyboard-configuration/variantcode=$KBV}"
 [[ "$ID" =~ ^usb-[A-Za-z0-9_.:-]+$ ]] || { echo "Not a USB by-id name: $ID" >&2; exit 1; }
 MEDIA="/dev/disk/by-id/${ID}-part1"

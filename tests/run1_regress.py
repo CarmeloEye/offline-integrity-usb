@@ -75,8 +75,11 @@ I.FILE_PKG.update({"/usr/bin/pkexec": "pkexec", "/usr/bin/ssh-agent": "openssh-c
                    "/usr/bin/ls": "coreutils"})
 for pk in ("pkexec", "openssh-client", "fuse3"):
     I.VERIFIED_SCRIPTS.add(f"/var/lib/dpkg/info/{pk}.postinst")
+ON_REFERENCE = 'VERSION_ID="26.04"' in open("/etc/os-release").read() and os.path.exists("/var/lib/dpkg/info/pkexec.postinst")
 for path, mode in (("/usr/bin/pkexec", 0o4755), ("/usr/bin/ssh-agent", 0o2755), ("/usr/bin/fusermount3", 0o4755),
                    ("/usr/bin/crontab", 0o2755), ("/usr/lib/dbus-1.0/dbus-daemon-launch-helper", 0o4754)):
+    if not ON_REFERENCE:                       # these read this computer's real install scripts (Ubuntu 26.04)
+        print(f"   [SKIP] {path}: real install-script test runs on Ubuntu 26.04 only"); continue
     src_ = I._mode_source("/", path, mode)
     res(f"{path} {oct(mode)} explained by: {src_}", bool(src_))
 res("SUID on /usr/bin/ls is NOT explained (would stay FAIL)", I._mode_source("/", "/usr/bin/ls", 0o4755) is None)
@@ -138,8 +141,11 @@ for srcp, initrd_name in pairs:
             I._initrd_accept(W, W, initrd_name, h, set(), {}, {}) == "dracut module file")
 res("dracut: other content under a dracut name is NOT accepted",
     I._initrd_accept(W, W, "/usr/bin/dracut-cmdline", I.sha256_bytes(b"evil"), set(), {}, {}) is None)
-res("dracut: proven dracut content under an unrelated name is NOT accepted",
-    I._initrd_accept(W, W, "/init", I.sha256_path(pairs[0][0]), set(), {}, {}) is None)
+if os.path.exists(pairs[0][0]):
+    res("dracut: proven dracut content under an unrelated name is NOT accepted",
+        I._initrd_accept(W, W, "/init", I.sha256_path(pairs[0][0]), set(), {}, {}) is None)
+else:
+    print("   [SKIP] dracut real-file tests: dracut is not installed on this computer")
 
 shutil.rmtree(W, ignore_errors=True)
 print(f"RESULT: {P} passed, {F} failed")

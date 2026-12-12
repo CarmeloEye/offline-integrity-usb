@@ -10,12 +10,21 @@ import sys, os, importlib.util, struct
 S, path = sys.argv[1], sys.argv[2]
 spec = importlib.util.spec_from_file_location("I", path); I = importlib.util.module_from_spec(spec); spec.loader.exec_module(I)
 def res(name, ok): print(("PASS " if ok else "FAIL ") + name)
-# attack 2: appended stream must be seen; final /init is EVIL and flagged ambiguous
-v, amb, _ = I.initrd_view(I.parse_initrd(open(S+"/two_streams.img","rb").read()))
-res("appended 2nd zstd stream is parsed (kernel sees EVIL /init)", v["/init"][1] == b"EVIL\n")
-res("duplicate /init flagged as ambiguous", any("/init" in a for a in amb))
-v, amb, _ = I.initrd_view(I.parse_initrd(open(S+"/mixed.img","rb").read()))
-res("gzip + zstd streams both parsed", v["/init"][1] == b"EVIL\n")
+try:
+    from compression import zstd  # noqa: F401  (Python 3.14+)
+    HAVE_ZSTD = True
+except ImportError:
+    HAVE_ZSTD = False
+if HAVE_ZSTD:
+    # attack 2: appended stream must be seen; final /init is EVIL and flagged ambiguous
+    v, amb, _ = I.initrd_view(I.parse_initrd(open(S+"/two_streams.img","rb").read()))
+    res("appended 2nd zstd stream is parsed (kernel sees EVIL /init)", v["/init"][1] == b"EVIL\n")
+    res("duplicate /init flagged as ambiguous", any("/init" in a for a in amb))
+    v, amb, _ = I.initrd_view(I.parse_initrd(open(S+"/mixed.img","rb").read()))
+    res("gzip + zstd streams both parsed", v["/init"][1] == b"EVIL\n")
+else:
+    try: I.parse_initrd(open(S+"/two_streams.img","rb").read()); res("no zstd decoder: zstd initrd refused (cannot verify)", False)
+    except ValueError as e: res("no zstd decoder: zstd initrd refused as 'cannot verify', no crash", "cannot verify" in str(e))
 # genuine hard links: one group, both names get busybox content
 v, amb, groups = I.initrd_view(I.parse_initrd(open(S+"/hardlinks.cpio","rb").read()))
 res("genuine hard links grouped", groups.get("/sh") == groups.get("/busybox") and groups.get("/sh") is not None and v["/sh"][1] == b"BUSYBOX\n")

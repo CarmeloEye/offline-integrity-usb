@@ -8,7 +8,7 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 U=${SUDO_USER:?run via sudo}
 PART=$(for d in $(lsblk -dno NAME,TRAN | awk '$2=="usb"{print $1}'); do
          lsblk -lnpo NAME,PARTLABEL "/dev/$d" | awk '$2=="INTEGRITY"{print $1}'; done)
-[ -n "$PART" ] && [ "$(echo "$PART" | wc -l)" = 1 ] || { echo "Need exactly one integrity stick plugged in." >&2; exit 1; }
+{ [ -n "$PART" ] && [ "$(echo "$PART" | wc -l)" = 1 ]; } || { echo "Need exactly one integrity stick plugged in." >&2; exit 1; }
 M=$(mktemp -d)
 { findmnt -rno TARGET -S "$PART" || true; } | while read -r mp; do umount "$mp" || true; done
 mount -o ro,nodev,nosuid,noexec "$PART" "$M"

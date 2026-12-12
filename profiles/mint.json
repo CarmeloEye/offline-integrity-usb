@@ -17,5 +17,5 @@
   "esm_marker": "esm",
   "phased_updates": true,
   "live": "casper", "initramfs": "initramfs-tools",
-  "notes": "Mint = Ubuntu base archive ({c} = UBUNTU_CODENAME) + Mint's own signed repository ({v} = Mint codename). Older Mint package versions cannot be fetched from a snapshot archive (Mint has none): they show as 'cannot be verified'."
+  "notes": "Mint = Ubuntu base archive ({c} = UBUNTU_CODENAME) + Mint's own signed repository ({v} = Mint codename). Older Mint package versions cannot be fetched from a snapshot archive (Mint has none): they show as 'cannot be verified'. Known limit: the live system's Python is older than 3.14, so a zstd-compressed initrd (the usual default) shows as 'cannot verify' - never OK - until a zstd decoder is added."
 }

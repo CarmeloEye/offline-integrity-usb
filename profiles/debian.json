@@ -17,5 +17,5 @@
   "phased_updates": false,
   "live": "live-boot", "initramfs": "initramfs-tools",
   "iso": {"sums_url": "https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/SHA256SUMS", "pattern": "debian-live-*-amd64-*.iso"},
-  "notes": "Debian point releases replace packages inside the main suite, so the snapshot archive includes it. The live system is live-boot, not casper: the boot pinning and text mode of this repo are casper-specific (see docs/design.md)."
+  "notes": "Debian point releases replace packages inside the main suite, so the snapshot archive includes it. The live system is live-boot, not casper: the boot pinning and text mode of this repo are casper-specific (see docs/design.md). Known limit: the live system's Python is older than 3.14, so a zstd-compressed initrd (the usual default) shows as 'cannot verify' - never OK - until a zstd decoder is added."
 }

@@ -254,10 +254,9 @@ I.EXC.approved, I.EXC.items = {}, {}
 I._fwupd_refresh = lambda: True       # a refresh as a normal user is refused; the stick runs it as root
 rep = I.Report(True); I.check_firmware(rep, "/")
 s = rep.sections[0]
-res(f"FW real fwupd report read: {s['summary']} [{s['status']}]", s["status"] in ("WARN", "OK") and s["status"] != "SKIP")
-res("FW live-OS (runtime-issue) attributes are left out", not any("Kernel.Lockdown" in k for k in I.EXC.items))
-I.EXC.approved = dict(I.EXC.items)
-rep = I.Report(True); I.check_firmware(rep, "/"); res("FW second run with approvals = OK", rep.sections[0]["status"] == "OK")
+REAL_FW = s["status"] != "SKIP"                  # CI machines (VMs) have no firmware fwupd can read
+if not REAL_FW:
+    print(f"   [SKIP] real-firmware tests: {s['summary']}")
 orig = I._fwupd_json
 
 
@@ -267,11 +266,17 @@ def weakened(*a):
         if at.get("AppstreamId") == "org.fwupd.hsi.Uefi.SecureBoot":
             at["HsiResult"] = "not-enabled"
     return d
-I._fwupd_json = weakened
-rep = I.Report(True); I.check_firmware(rep, "/")
-res("FW Secure Boot turned off since approval = FAIL", rep.sections[0]["status"] == "FAIL" and any("WEAKENED" in l for l in rep.sections[0]["lines"]))
+if REAL_FW:
+    res(f"FW real fwupd report read: {s['summary']} [{s['status']}]", s["status"] in ("WARN", "OK"))
+    res("FW live-OS (runtime-issue) attributes are left out", not any("Kernel.Lockdown" in k for k in I.EXC.items))
+    I.EXC.approved = dict(I.EXC.items)
+    rep = I.Report(True); I.check_firmware(rep, "/"); res("FW second run with approvals = OK", rep.sections[0]["status"] == "OK")
+    I._fwupd_json = weakened
+    rep = I.Report(True); I.check_firmware(rep, "/")
+if REAL_FW: res("FW Secure Boot turned off since approval = FAIL", rep.sections[0]["status"] == "FAIL" and any("WEAKENED" in l for l in rep.sections[0]["lines"]))
 I._fwupd_json = lambda *a: (_ for _ in ()).throw(OSError("no daemon"))
-rep = I.Report(True); I.check_firmware(rep, "/"); res("FW fwupd failing = SKIP with code fwupd-error (accept refuses it), no crash", rep.sections[0]["code"] == "fwupd-error")
+rep = I.Report(True); I.check_firmware(rep, "/")
+if shutil.which("fwupdmgr"): res("FW fwupd failing = SKIP with code fwupd-error (accept refuses it), no crash", rep.sections[0]["code"] == "fwupd-error")
 I._fwupd_json = orig
 
 shutil.rmtree(W, ignore_errors=True)

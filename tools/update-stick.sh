@@ -21,7 +21,7 @@ M=$(mktemp -d)
 { findmnt -rno TARGET -S "$PART" || true; } | while read -r mp; do umount "$mp" || true; done
 mount -o nodev,nosuid,noexec "$PART" "$M"
 trap 'set +e; mountpoint -q "$M" && umount "$M"; rmdir "$M" 2>/dev/null; true' EXIT
-[ -f "$M/config.json" ] && [ -d "$M/reference" ] || { echo "$PART does not look like an integrity stick. Stopping." >&2; exit 1; }
+{ [ -f "$M/config.json" ] && [ -d "$M/reference" ]; } || { echo "$PART does not look like an integrity stick. Stopping." >&2; exit 1; }
 # profile: keep the stick's distro (old sticks without one: Ubuntu), refreshed from profiles/ here
 PROF=$(python3 -I -c "import json,os,sys;p=sys.argv[1];print(json.load(open(p))['id'] if os.path.exists(p) else 'ubuntu')" "$M/profile.json")
 [ -f "$PROFILES/$PROF.json" ] || { echo "The stick's profile '$PROF' is unknown here. Stopping." >&2; exit 1; }
@@ -33,10 +33,10 @@ KB_VARIANT=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).g
 DISK=/dev/$(lsblk -no PKNAME "$PART")
 BYID=$(for l in /dev/disk/by-id/usb-*; do case "$l" in *-part*) continue;; esac
          [ "$(readlink -f "$l")" = "$DISK" ] && basename "$l"; done || true)
-[ -n "$BYID" ] && [ "$(echo "$BYID" | wc -l)" = 1 ] || { echo "Cannot tell the stick's USB id. Stopping." >&2; exit 1; }
+{ [ -n "$BYID" ] && [ "$(echo "$BYID" | wc -l)" = 1 ]; } || { echo "Cannot tell the stick's USB id. Stopping." >&2; exit 1; }
 ESP=${DISK}2
 if [ "$LIVE" = casper ]; then
-  [ "$(lsblk -no FSTYPE "$ESP")" = vfat ] && [ "$(lsblk -no PARTLABEL "$ESP")" = Appended2 ] \
+  { [ "$(lsblk -no FSTYPE "$ESP")" = vfat ] && [ "$(lsblk -no PARTLABEL "$ESP")" = Appended2 ]; } \
     || { echo "$ESP is not the stick's live EFI partition. Stopping." >&2; exit 1; }
 fi
 OLD=$( { cat "$M/integrity.py" "$M/integrity" "$M/config.json" "$M/start" 2>/dev/null || true; cat "$M/profile.json" 2>/dev/null || true; } | sha256sum | cut -c1-16)   # older sticks lack start/profile.json
