@@ -22,7 +22,7 @@ The tool copies itself to RAM and mounts nodev,nosuid,noexec, so nothing on the 
 
 1. Guided start, network, fingerprint `src/start:130`
 2. Wrapper: RAM copy, find disk by IDs, unlock, mount `src/integrity:33-175`
-3. Engine: `cmd_check` `src/integrity.py:3230`; profile loaded `:4274`
+3. Engine: `cmd_check` `src/integrity.py:3295`; profile loaded `:4339`
 4. Report saved; session record `src/start:84`
 
 ## If you change this

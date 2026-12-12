@@ -20,10 +20,10 @@ A repair must never be the damage: no write through symlinked folders, boot file
 
 ## Steps
 
-1. `cmd_restore` `src/integrity.py:4076`, `class Restorer` `:3623`
-2. Claude items `plan_claude` `:3709`, `run_claude_op` `:3849`
-3. Boot `plan_boot` `:4025`
-4. `cmd_undo` `:4171`
+1. `cmd_restore` `src/integrity.py:4141`, `class Restorer` `:3688`
+2. Claude items `plan_claude` `:3774`, `run_claude_op` `:3914`
+3. Boot `plan_boot` `:4090`
+4. `cmd_undo` `:4236`
 
 ## If you change this
 

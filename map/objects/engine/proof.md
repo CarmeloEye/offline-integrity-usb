@@ -18,7 +18,7 @@ Proof comes only from the distro's signed index + the file inside the .deb (or a
 ## Shape
 
 - `PROVEN`, `PROVEN_LINKS`, `PROVEN_DIRS` `src/integrity.py:98-104`
-- Filled by package verification; consumed by pycache `:1608`, initrd `:2409`, bootloader `:2606`, SUID `:2969`, baseline `:706`
+- Filled by package verification; consumed by pycache `:1608`, initrd `:2474`, bootloader `:2671`, SUID `:3034`, baseline `:706`
 
 ## Connected to
 

@@ -18,7 +18,7 @@ A gap in coverage (snapshot error, skipped packages) must never read as OK, so c
 ## Shape
 
 - `class Report` `src/integrity.py:307`; `add()` `:313`; `guard()` turns a crash into FAIL
-- Summary for approval: `approval_summary` `src/integrity.py:3319`
+- Summary for approval: `approval_summary` `src/integrity.py:3384`
 
 ## Connected to
 

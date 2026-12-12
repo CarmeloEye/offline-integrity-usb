@@ -17,7 +17,7 @@ accept/restore act on a **stored report**, so what was shown is what gets approv
 
 ## Shape
 
-- Reports: `src/integrity.py:3309` (newest report lookup)
+- Reports: `src/integrity.py:3374` (newest report lookup)
 - Sessions: `src/start:68-103` (`save_session`, trap)
 - Copied off the stick by `tools/fetch-report.sh`
 

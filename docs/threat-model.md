@@ -41,7 +41,7 @@ EFI and `/boot` partitions (unencrypted on most installations), partition IDs an
 - **The fingerprint on screen is printed by the tool itself.** A stick tampered with in an untrusted computer
   could print a fake one; `tools/verify-stick.sh` from a trusted machine is the real check.
 - **Debian (live-boot)**: no boot pinning and no text mode yet — the stick boots like the plain ISO.
-- **Debian 13 / Mint 22**: their live Python (< 3.14) has no zstd decoder, so a zstd initrd is reported as
-  *cannot verify* instead of being checked.
+- **Debian 13 / Mint 22**: their live Python (< 3.14) has no zstd decoder; the live system's `zstd` program is
+  used instead. Without it, a zstd initrd is reported as *cannot verify* instead of being checked.
 - Approval is a human decision: the tool shows everything that cannot be proven, but it cannot know whether a
   change was yours.

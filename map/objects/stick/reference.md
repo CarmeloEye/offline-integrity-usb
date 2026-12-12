@@ -19,8 +19,8 @@ A check compares against the last **human approval**, not against the last run. 
 
 - Approvals: `reference/approved.json` `src/integrity.py:377`
 - Claude: `reference/claude/`, `reference/rules.json` `src/integrity.py:538-539`
-- Boot: `reference/boot/files/`, `manifest.json`, `packages.json` `src/integrity.py:4016-4065`
-- Baseline: `src/integrity.py:707` (read), `:3517-3519` (written, previous kept)
+- Boot: `reference/boot/files/`, `manifest.json`, `packages.json` `src/integrity.py:4081-4130`
+- Baseline: `src/integrity.py:707` (read), `:3582-3584` (written, previous kept)
 
 ## Connected to
 

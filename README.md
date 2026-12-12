@@ -13,8 +13,9 @@ be undone.
 | Debian 13 | **experimental** — implemented and unit-tested, not yet run on a real boot (live-boot: no boot pinning/text mode yet) |
 | Linux Mint 22 | **experimental** — implemented and unit-tested, not yet run on a real boot |
 
-On Debian 13 and Mint 22 the live system's Python is older than 3.14, so a zstd-compressed initrd cannot be
-checked yet: it shows as *cannot verify* (never OK).
+On Debian 13 and Mint 22 the live system's Python is older than 3.14; zstd initrds are then decoded with the live
+system's `zstd` program (tested against Python 3.14's decoder). If a live ISO lacks that program, the initrd shows
+as *cannot verify* (never OK).
 
 UEFI machines only; root (and a separate /boot, if any) must be ext4; disk layouts LUKS+LVM, LUKS, or unencrypted.
 

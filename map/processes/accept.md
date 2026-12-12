@@ -20,9 +20,9 @@ Approving a summary would let a hidden change through; the plan shows everything
 
 ## Steps
 
-1. `cmd_accept` `src/integrity.py:3398`; `plan_gate` `:3380`
-2. Claude reference copy `save_claude_reference` `:3553`
-3. Baseline written, previous kept `:3517-3519`
+1. `cmd_accept` `src/integrity.py:3463`; `plan_gate` `:3445`
+2. Claude reference copy `save_claude_reference` `:3618`
+3. Baseline written, previous kept `:3582-3584`
 
 ## If you change this
 

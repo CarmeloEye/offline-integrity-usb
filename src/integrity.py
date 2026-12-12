@@ -2047,6 +2047,68 @@ INITRD_MAX_ENTRIES = 1_000_000
 CHUNK = 64 << 20
 
 
+def _zstd_frame_len(buf, pos):
+    """Exact length of the zstd frame at `pos`, from its headers alone (RFC 8878 sections 3.1.1-3.1.1.2).
+    Needed for the fallback decoder: whatever follows the frame is the next stream, as the kernel sees it."""
+    end = len(buf)
+    if bytes(buf[pos:pos + 4]) != b"\x28\xb5\x2f\xfd":
+        raise ValueError(f"not a zstd frame at offset {pos}")
+    if pos + 5 > end:
+        raise ValueError(f"truncated zstd frame header at offset {pos}")
+    fhd = buf[pos + 4]
+    fcs_flag, single, reserved, checksum, dict_flag = fhd >> 6, (fhd >> 5) & 1, (fhd >> 3) & 1, (fhd >> 2) & 1, fhd & 3
+    if reserved:
+        raise ValueError(f"zstd frame at offset {pos} sets a reserved bit: cannot verify")
+    p = pos + 5 + (0 if single else 1) + (0, 1, 2, 4)[dict_flag] + ((1 if single else 0), 2, 4, 8)[fcs_flag]
+    while True:
+        if p + 3 > end:
+            raise ValueError(f"truncated zstd frame at offset {pos}")
+        bh = buf[p] | buf[p + 1] << 8 | buf[p + 2] << 16
+        last, btype, bsize = bh & 1, (bh >> 1) & 3, bh >> 3
+        if btype == 3:
+            raise ValueError(f"zstd block with reserved type in frame at offset {pos}: cannot verify")
+        p += 3 + (1 if btype == 1 else bsize)                    # RLE block: one byte, repeated
+        if p > end:
+            raise ValueError(f"truncated zstd frame at offset {pos}")
+        if last:
+            break
+    p += 4 if checksum else 0
+    if p > end:
+        raise ValueError(f"truncated zstd frame at offset {pos}")
+    return p - pos
+
+
+def _zstd_cli(buf, pos, budget):
+    """Fallback for Python < 3.14 (no compression.zstd): the LIVE system's zstd program decodes exactly one
+    frame (its length from the headers), output read in chunks and cut off at the budget. Never the target's."""
+    n = _zstd_frame_len(buf, pos)
+    exe = next((x for x in ("/usr/bin/zstd", "/bin/zstd") if os.path.isfile(x) and os.access(x, os.X_OK)), None)
+    if not exe:
+        raise ValueError(f"zstd stream at offset {pos}, but this live system has no zstd decoder "
+                         f"(Python < 3.14 and no zstd program): cannot verify")
+    with tempfile.TemporaryFile() as f:
+        f.write(bytes(buf[pos:pos + n])); f.seek(0)
+        pr = subprocess.Popen([exe, "-d", "-c", "-q", "--no-progress"], stdin=f, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL)
+        out, done = bytearray(), False
+        try:
+            while True:
+                chunk = pr.stdout.read(1 << 20)
+                if not chunk:
+                    done = True; break
+                out.extend(chunk)
+                if len(out) > budget[0]:
+                    raise ValueError(f"stream at offset {pos} decompresses to more than the allowed size: cannot verify")
+        finally:
+            if not done:                            # over budget or an error: stop the decoder now
+                pr.kill()
+            pr.stdout.close(); rc = pr.wait(timeout=120)
+        if rc != 0:
+            raise ValueError(f"zstd stream at offset {pos} is corrupt or unsupported (zstd exit {rc}): cannot verify")
+    budget[0] -= len(out)
+    return bytes(out), n
+
+
 def _decompress_one(buf, pos, budget):
     """Decompress one stream in bounded chunks; `budget` = [bytes still allowed for this image].
     A decompression bomb becomes 'cannot verify' instead of exhausting the live system's RAM."""
@@ -2063,8 +2125,7 @@ def _decompress_one(buf, pos, budget):
         try:
             from compression import zstd            # Python 3.14+ (Ubuntu 26.04 live)
         except ImportError:
-            raise ValueError(f"zstd stream at offset {pos}, but this live system's Python has no zstd decoder "
-                             f"(needs Python 3.14+): cannot verify") from None
+            return _zstd_cli(buf, pos, budget)      # older Python (Debian 13, Mint 22): the live zstd program
         d = zstd.ZstdDecompressor()
     else:
         raise ValueError(f"unknown or unsupported data at offset {pos} (bytes {m.hex()}): cannot verify")
