@@ -8,7 +8,9 @@ jobs:
   offline:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7          # Node 24 (v4 used the retired Node 20)
+        with:
+          persist-credentials: false        # the tests never push: keep no token on the runner
       - name: Install test tools
         run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck pyflakes3 zstd cpio dosfstools mtools xorriso dpkg-dev gpg
       - name: Offline suites and linters
