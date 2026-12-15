@@ -46,7 +46,7 @@ M=$(mktemp -d)
 mount -o ro,noload,nodev,nosuid,noexec "$PARTS" "$M"
 # the stick's profile (old sticks without one: Ubuntu) and keyboard decide the keyring and the boot files
 PROF=$(python3 -I -c "import json,os,sys;p=sys.argv[1];print(json.load(open(p))['id'] if os.path.exists(p) else 'ubuntu')" "$M/profile.json")
-[[ "$PROF" =~ ^[a-z0-9]{1,32}$ ]] && [ -f "$PROFILES/$PROF.json" ] \
+{ [[ "$PROF" =~ ^[a-z0-9]{1,32}$ ]] && [ -f "$PROFILES/$PROF.json" ]; } \
   || { echo "   The stick's profile id is not a known distro. Stopping." >&2; exit 1; }    # never a path from the stick
 LIVE=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('live',''))" "$PROFILES/$PROF.json")
 KB_LAYOUT=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('keyboard_layout','us'))" "$M/config.json")

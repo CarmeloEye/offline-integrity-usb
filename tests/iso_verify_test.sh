@@ -186,7 +186,7 @@ t "build-usb.sh checks the STICK against the signed hash (not the ISO file again
   'grep -Fq "head -c \"\$ISOSZ\" \"\$DEV\" | sha256sum" "$BU" && ! grep -q "cmp -n" "$BU"'
 t "verify-stick.sh compares only after a verified ISO and passes the signed hash on" \
   'grep -Fq "if EXPECTED=\$(bash \"\$HERE/iso-verify.sh\" \"\$ISO\" \"\$PROFILES/\$PROF.json\" \"\$ISO_KEY\") && [[ \"\$EXPECTED\" =~ ^[0-9a-f]{64}\$ ]]; then" "$VS" && grep -Fq "\"\$PIN\" \"\$EXPECTED\" <<" "$VS"'
-idok() { PROF=$1 bash -c "$(grep -F '[[ "$PROF" =~' "$VS" | head -1 | sed 's/ && \[ -f .*//') && echo yes" 2>/dev/null | grep -q yes; }
+idok() { PROF=$1 bash -c "$(grep -F '[[ "$PROF" =~' "$VS" | head -1 | sed 's/^{ //; s/ && \[ -f .*//') && echo yes" 2>/dev/null | grep -q yes; }
 t "verify-stick.sh: the stick's profile id is never a path" '! idok "../../../../proc/self/cwd/p" && ! idok "a/b" && ! idok "" && idok ubuntu'
 rel() { VID=$1 ISO=$2 bash -c "set -e; $(sed -n '/^case "$(basename -- "$ISO")" in$/,/^esac$/p' "$BU")" >/dev/null 2>&1; }
 t "build-usb.sh: ISO of this computer's release accepted (26.04 / 13 / 22.3)" \
