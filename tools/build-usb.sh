@@ -1,31 +1,34 @@
 #!/bin/bash
-# Build the integrity USB:  sudo bash tools/build-usb.sh /path/to/live.iso
+# Build the integrity USB:  sudo bash tools/build-usb.sh /path/to/live.iso [iso-signing-key-file]
 # The ISO must be the official live ISO of the distro installed on this computer, with the distro's signed
-# checksum files next to it (SHA256SUMS + SHA256SUMS.gpg, as downloaded from the distro).
-# Writes the verified Ubuntu live ISO to a USB stick (ERASES THE STICK), then adds an
+# checksum files next to it, as downloaded from the distro (names per profile: Ubuntu SHA256SUMS + .gpg,
+# Debian SHA256SUMS + .sign, Mint sha256sum.txt + .gpg). The key file is only needed where the profile says so
+# (Mint); it is accepted only if it is the key pinned by fingerprint in the profile.
+# Writes the verified live ISO to a USB stick (ERASES THE STICK), then adds an
 # INTEGRITY partition with the tool, your disk's IDs and a copy of your rules.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [ "$EUID" -eq 0 ] || { echo "Run with sudo: sudo bash $0" >&2; exit 1; }
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 SRC=$(cd "$HERE/../src" && pwd); PROFILES=$(cd "$HERE/../profiles" && pwd)
-ISO=$(readlink -f "${1:?usage: sudo bash tools/build-usb.sh /path/to/live.iso}")
-ISO_DIR=$(dirname "$ISO"); ISO_NAME=$(basename "$ISO")
+ISO=$(readlink -f "${1:?usage: sudo bash tools/build-usb.sh /path/to/live.iso [iso-signing-key-file]}")
+ISO_KEY=${2:-}
 # Which distro profile: from this computer's /etc/os-release (the stick checks THIS installation)
 OSID=$(sed -n 's/^ID="\{0,1\}\([a-z0-9._-]*\)"\{0,1\}$/\1/p' /etc/os-release | head -1)
 case "${OSID:-}" in ubuntu) PROF=ubuntu ;; debian) PROF=debian ;; linuxmint) PROF=mint ;;
   *) echo "Distro '${OSID:-?}' has no profile in profiles/. Supported: ubuntu, debian, linuxmint." >&2; exit 1 ;; esac
-KEYRING=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['keyring'])" "$PROFILES/$PROF.json")
 python3 -I -c "import json,sys;d=json.load(open(sys.argv[1]));s=d.get('status','');print('Profile:',d['name'],'-',s)" "$PROFILES/$PROF.json"
 USER_HOME=$(getent passwd "${SUDO_USER:?run via sudo from your account}" | cut -d: -f6)
 
-echo "== 1/6 Verifying the ISO (Ubuntu signature + SHA-256)"
-gpgv --keyring "$KEYRING" "$ISO_DIR/SHA256SUMS.gpg" "$ISO_DIR/SHA256SUMS" 2>&1 \
-  | grep -q 'Good signature' || { echo "SHA256SUMS signature NOT valid. Stopping." >&2; exit 1; }
-(cd "$ISO_DIR" && awk -v n="$ISO_NAME" '{f=$2; sub(/^\*/, "", f); if (f == n) print $1 "  " f}' SHA256SUMS | grep -q . \
-   && awk -v n="$ISO_NAME" '{f=$2; sub(/^\*/, "", f); if (f == n) print $1 "  " f}' SHA256SUMS | sha256sum -c --quiet -) \
-  || { echo "ISO checksum mismatch. Stopping." >&2; exit 1; }
-echo "   ISO verified."
+echo "== 1/6 Verifying the ISO (distro signature with a pinned key + SHA-256)"
+# the ISO must be the live system of THIS computer's release (e.g. 26.04, 13, 22.3 appear in the official names)
+VID=$(sed -n 's/^VERSION_ID="\{0,1\}\([0-9.]*\)"\{0,1\}$/\1/p' /etc/os-release | head -1)
+case "$(basename -- "$ISO")" in
+  *-"${VID:?no VERSION_ID in /etc/os-release}".*|*-"$VID"-*) ;;
+  *) echo "$(basename -- "$ISO") is not the live ISO of this computer's release ${VID:-?}. Stopping." >&2; exit 1 ;;
+esac
+EXPECTED=$(bash "$HERE/iso-verify.sh" "$ISO" "$PROFILES/$PROF.json" "$ISO_KEY") || { echo "Stopping." >&2; exit 1; }
+[[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "ISO check gave no signed checksum. Stopping." >&2; exit 1; }
 
 echo "== 2/6 Choose the USB stick"
 lsblk -d -o NAME,SIZE,TRAN,MODEL,SERIAL | awk 'NR==1 || $3=="usb"'
@@ -73,9 +76,12 @@ unmount_all() {
 unmount_all
 dd if="$ISO" of="$DEV" bs=4M conv=fsync oflag=direct status=progress
 sync
-echo "   Read-back check ..."
-if ! cmp -n "$ISOSZ" "$ISO" "$DEV"; then echo "The stick does NOT match the ISO. Stopping (try another stick)." >&2; exit 1; fi
-echo "   Stick content matches the ISO byte for byte."
+echo "   Read-back check against the distro's signed checksum ..."
+# hash what is ON THE STICK, not the ISO file again: the file could have been swapped since it was checked
+if [ "$(head -c "$ISOSZ" "$DEV" | sha256sum | cut -c1-64)" != "$EXPECTED" ]; then
+  echo "The stick does NOT hold the signed ISO. Stopping (try another stick, check the ISO folder)." >&2; exit 1
+fi
+echo "   Stick content = the distro's signed ISO (SHA-256 matches)."
 
 echo "== 4/6 Adding the INTEGRITY partition"
 udevadm settle; unmount_all                       # the freshly written ISO may have been auto-mounted

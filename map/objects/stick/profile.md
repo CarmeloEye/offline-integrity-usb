@@ -21,6 +21,7 @@ Proof must come from the distro's signatures, checked with the **live** system's
 - Load + validation (unknown key, non-https url → exit): `src/integrity.py:43`
 - Used by: `apt_index` `src/integrity.py:850`, `Snapshots.index` `src/integrity.py:970`, `release_codes` `src/integrity.py:75`, `OFFICIAL()` `src/integrity.py:61`
 - Files: `profiles/ubuntu.json` (tested), `profiles/debian.json`, `profiles/mint.json` (EXPERIMENTAL)
+- `iso` section (ISO name pattern, checksum/signature file names, pinned fingerprints, keyrings): read only by `tools/iso-verify.sh`, never by the engine
 
 ## Connected to
 
@@ -30,12 +31,13 @@ Proof must come from the distro's signatures, checked with the **live** system's
 
 ## If you change this
 
-- **Hits:** [[fingerprint]], every package verdict, `tests/profiles_regress.py`; `live` != casper disables boot pinning in `tools/update-stick.sh`
+- **Hits:** [[fingerprint]], every package verdict, `tests/profiles_regress.py`; `live` != casper disables boot pinning in `tools/update-stick.sh`; `iso` changes which ISOs [[build-stick]] and [[update-verify-stick]] accept (`tests/iso_verify_test.sh`)
 - **Does not hit:** [[config]], the wrapper's mount logic
 
 ## Surfaces
 
 | `tools/build-usb.sh`, `tools/update-stick.sh` | install |
+| `tools/iso-verify.sh` | reads `iso` |
 | `integrity.py` | reads |
 
 ## See

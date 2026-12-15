@@ -38,15 +38,29 @@ tool you tested.
 
 ## Quick start
 
-1. Download the official live ISO of **the distro installed on this computer**, with its `SHA256SUMS` and
-   `SHA256SUMS.gpg`, into one folder.
+1. Download the official live ISO of **the distro and release installed on this computer**, with the distro's
+   signed checksum files, into one folder:
+
+   | Distro | Files next to the ISO | Signing key |
+   |---|---|---|
+   | Ubuntu | `SHA256SUMS`, `SHA256SUMS.gpg` | already on Ubuntu (`ubuntu-keyring`) |
+   | Debian (experimental) | `SHA256SUMS`, `SHA256SUMS.sign` | `sudo apt install debian-keyring` |
+   | Linux Mint (experimental) | `sha256sum.txt`, `sha256sum.txt.gpg` | a key file, passed as a second argument (below) |
+
+   Linux Mint key file, as the Mint installation guide gets it:
+   `gpg --keyserver hkp://keys.openpgp.org:80 --recv-key 27DEB15644C6B3CF3BD7D291300F846BA25BAE09`, then
+   `gpg --export 27DEB15644C6B3CF3BD7D291300F846BA25BAE09 > mint-iso-key.gpg`. Where the key file comes from does
+   not matter: it is accepted only if the signature is made by the key pinned by fingerprint in `profiles/mint.json`.
 2. Plug in a USB stick (≥ ISO size + 1 GB; it will be erased) and run on the computer to be protected:
    ```bash
    sudo bash tools/build-usb.sh /path/to/live.iso
    ```
+   Linux Mint: `sudo bash tools/build-usb.sh /path/to/live.iso mint-iso-key.gpg`.
+   How the ISO is checked: [docs/design.md](docs/design.md#verifying-the-live-iso).
 3. Make and print the card with the fingerprint the build printed: `bash tools/card.sh <fingerprint>`.
 4. To check: shut down, boot the stick, keep the first menu entry. Answer the questions. Approve only what you did.
-5. After changing the tool: `sudo bash tools/update-stick.sh`, then `sudo bash tools/verify-stick.sh /path/to/live.iso`.
+5. After changing the tool: `sudo bash tools/update-stick.sh`, then `sudo bash tools/verify-stick.sh /path/to/live.iso`
+   (Linux Mint: add the key file as for the build).
 
 Optional: `sudo bash tools/install-initramfs-hook.sh` (rebuild the initrd after library updates).
 The stick's own manual is [src/README.txt](src/README.txt).

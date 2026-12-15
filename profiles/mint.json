@@ -1,21 +1,58 @@
 {
-  "id": "mint", "name": "Linux Mint", "status": "EXPERIMENTAL: implemented and unit-tested, not yet run on a real boot",
+  "id": "mint",
+  "name": "Linux Mint",
+  "status": "EXPERIMENTAL: implemented and unit-tested, not yet run on a real boot",
   "codename_key": "UBUNTU_CODENAME",
   "keyring": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
   "components": "main restricted universe multiverse",
   "archives": [
-    {"url": "https://archive.ubuntu.com/ubuntu", "suites": ["{c}", "{c}-updates", "{c}-backports"]},
-    {"url": "https://security.ubuntu.com/ubuntu", "suites": ["{c}-security"]},
-    {"url": "https://packages.linuxmint.com", "suites": ["{v}"], "components": "main upstream import backport",
-     "keyring": "/usr/share/keyrings/linuxmint-keyring.gpg"}
+    {
+      "url": "https://archive.ubuntu.com/ubuntu",
+      "suites": [
+        "{c}",
+        "{c}-updates",
+        "{c}-backports"
+      ]
+    },
+    {
+      "url": "https://security.ubuntu.com/ubuntu",
+      "suites": [
+        "{c}-security"
+      ]
+    },
+    {
+      "url": "https://packages.linuxmint.com",
+      "suites": [
+        "{v}"
+      ],
+      "components": "main upstream import backport",
+      "keyring": "/usr/share/keyrings/linuxmint-keyring.gpg"
+    }
   ],
   "snapshot": [
-    {"url": "https://snapshot.ubuntu.com/ubuntu/{stamp}", "suite": "{c}-updates"},
-    {"url": "https://snapshot.ubuntu.com/ubuntu/{stamp}", "suite": "{c}-security"}
+    {
+      "url": "https://snapshot.ubuntu.com/ubuntu/{stamp}",
+      "suite": "{c}-updates"
+    },
+    {
+      "url": "https://snapshot.ubuntu.com/ubuntu/{stamp}",
+      "suite": "{c}-security"
+    }
   ],
   "official_hosts_regex": "//([a-z]{2}\\.)?(archive|security|ports|esm)\\.ubuntu\\.com|//packages\\.linuxmint\\.com",
   "esm_marker": "esm",
   "phased_updates": true,
-  "live": "casper", "initramfs": "initramfs-tools",
-  "notes": "Mint = Ubuntu base archive ({c} = UBUNTU_CODENAME) + Mint's own signed repository ({v} = Mint codename). Older Mint package versions cannot be fetched from a snapshot archive (Mint has none): they show as 'cannot be verified'. The live system's Python is older than 3.14, so zstd initrds are decoded with the live system's zstd program (frame length from the headers); if the live ISO has no zstd program, the initrd shows as 'cannot verify' (never OK). Not yet confirmed on a real boot."
+  "live": "casper",
+  "initramfs": "initramfs-tools",
+  "notes": "Mint = Ubuntu base archive ({c} = UBUNTU_CODENAME) + Mint's own signed repository ({v} = Mint codename). Older Mint package versions cannot be fetched from a snapshot archive (Mint has none): they show as 'cannot be verified'. The live system's Python is older than 3.14, so zstd initrds are decoded with the live system's zstd program (frame length from the headers); if the live ISO has no zstd program, the initrd shows as 'cannot verify' (never OK). Not yet confirmed on a real boot.",
+  "iso": {
+    "sums": "sha256sum.txt",
+    "sig": "sha256sum.txt.gpg",
+    "keyrings": [],
+    "fingerprints": [
+      "27DEB15644C6B3CF3BD7D291300F846BA25BAE09"
+    ],
+    "pattern": "linuxmint-*-64bit.iso",
+    "key_hint": "Get the Linux Mint ISO Signing Key: gpg --keyserver hkp://keys.openpgp.org:80 --recv-key 27DEB15644C6B3CF3BD7D291300F846BA25BAE09 && gpg --export 27DEB15644C6B3CF3BD7D291300F846BA25BAE09 > mint-iso-key.gpg - then pass mint-iso-key.gpg as the extra argument. The key file is accepted only if it signs with this fingerprint (from the Linux Mint installation guide, read 2026-12-12)."
+  }
 }

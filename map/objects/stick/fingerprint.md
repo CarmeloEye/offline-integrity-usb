@@ -17,7 +17,7 @@ The person compares it with the paper card, so a changed tool is noticed before 
 
 ## Shape
 
-- Computed **six times in five files**, all must agree: `tools/build-usb.sh:153`, `tools/update-stick.sh:42` and `:48`, `tools/verify-stick.sh:145`, `src/start:130`, `src/integrity:44`
+- Computed **six times in five files**, all must agree: `tools/build-usb.sh:159`, `tools/update-stick.sh:42` and `:48`, `tools/verify-stick.sh:161`, `src/start:130`, `src/integrity:44`
 - Card: `tools/card.sh`, `tools/card-template.txt`
 
 ## Connected to

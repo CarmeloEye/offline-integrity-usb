@@ -1,8 +1,10 @@
 #!/bin/bash
-# Is the integrity stick still intact?   sudo bash tools/verify-stick.sh /path/to/live.iso   (READ-ONLY: changes nothing)
+# Is the integrity stick still intact?   sudo bash tools/verify-stick.sh /path/to/live.iso [iso-signing-key-file]
+# READ-ONLY: changes nothing.
 # Run it on your normal computer, with the stick plugged in and the same live ISO it was built from. It checks:
 #   1. the stick's INTEGRITY partition is cleanly unmounted (no hidden journal writes) - mounted read-only;
-#   2. the ISO here is still the one the distro signed (signature + SHA-256), with the keyring of the stick's profile;
+#   2. the ISO here is still the one the distro signed (tools/iso-verify.sh: pinned key, SHA-256); the ISO is then
+#      opened once and every comparison below reads that same open file;
 #   3. the stick's live part is byte-for-byte that ISO: boot code + all its partitions; the partition table still
 #      puts them exactly where the ISO has them; the EFI partition is compared file by file (the ISO's files
 #      unchanged + exactly the two boot-pinning files, for casper-based distros);
@@ -13,8 +15,8 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [ "$EUID" -eq 0 ] || { echo "Run with sudo: sudo bash $0 /path/to/live.iso" >&2; exit 1; }
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 SRC=$(cd "$HERE/../src" && pwd); PROFILES=$(cd "$HERE/../profiles" && pwd)
-ISO=$(readlink -f "${1:?usage: sudo bash tools/verify-stick.sh /path/to/live.iso}")
-ISO_DIR=$(dirname "$ISO"); ISO_NAME=$(basename "$ISO")
+ISO=$(readlink -f "${1:?usage: sudo bash tools/verify-stick.sh /path/to/live.iso [iso-signing-key-file]}")
+ISO_KEY=${2:-}
 PROBLEMS=0
 bad() { echo "   PROBLEM: $*"; PROBLEMS=$((PROBLEMS + 1)); }
 M=""; PIN=$(mktemp -d)
@@ -44,17 +46,15 @@ M=$(mktemp -d)
 mount -o ro,noload,nodev,nosuid,noexec "$PARTS" "$M"
 # the stick's profile (old sticks without one: Ubuntu) and keyboard decide the keyring and the boot files
 PROF=$(python3 -I -c "import json,os,sys;p=sys.argv[1];print(json.load(open(p))['id'] if os.path.exists(p) else 'ubuntu')" "$M/profile.json")
-[ -f "$PROFILES/$PROF.json" ] || { echo "   The stick's profile '$PROF' is unknown here. Stopping." >&2; exit 1; }
-KEYRING=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['keyring'])" "$PROFILES/$PROF.json")
+[[ "$PROF" =~ ^[a-z0-9]{1,32}$ ]] && [ -f "$PROFILES/$PROF.json" ] \
+  || { echo "   The stick's profile id is not a known distro. Stopping." >&2; exit 1; }    # never a path from the stick
 LIVE=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('live',''))" "$PROFILES/$PROF.json")
 KB_LAYOUT=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('keyboard_layout','us'))" "$M/config.json")
 KB_VARIANT=$(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1])).get('keyboard_variant',''))" "$M/config.json")
 echo "   profile $PROF, keyboard $KB_LAYOUT${KB_VARIANT:+ ($KB_VARIANT)}"
 
 echo "== 2/4 The live ISO on this computer"
-if gpgv --keyring "$KEYRING" "$ISO_DIR/SHA256SUMS.gpg" "$ISO_DIR/SHA256SUMS" 2>&1 | grep -q 'Good signature' \
-   && (cd "$ISO_DIR" && awk -v n="$ISO_NAME" '{f=$2; sub(/^\*/, "", f); if (f == n) print $1 "  " f}' SHA256SUMS | grep -q . \
-       && awk -v n="$ISO_NAME" '{f=$2; sub(/^\*/, "", f); if (f == n) print $1 "  " f}' SHA256SUMS | sha256sum -c --quiet - >/dev/null 2>&1); then
+if EXPECTED=$(bash "$HERE/iso-verify.sh" "$ISO" "$PROFILES/$PROF.json" "$ISO_KEY") && [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
   echo "   OK: signed by the distro, checksum matches"
 else
   echo "   The ISO file here is not the signed one: cannot compare the stick against it. Stopping." >&2; exit 1
@@ -69,12 +69,27 @@ BYID=$(for l in /dev/disk/by-id/usb-*; do case "$l" in *-part*) continue;; esac
 if [ "$LIVE" = casper ]; then
   KB_LAYOUT=$KB_LAYOUT KB_VARIANT=$KB_VARIANT bash "$SRC/stick-boot/make-stick-boot.sh" "$BYID" "$PIN" >/dev/null
 fi
-python3 -I - "$ISO" "$DEV" "$SRC/stick-boot/fatread.py" "$PIN" <<'EOF' || PROBLEMS=$((PROBLEMS + 1))
-import hashlib, json, os, subprocess, sys
-iso, dev, fatread, pin = sys.argv[1:5]
+python3 -I - "$ISO" "$DEV" "$SRC/stick-boot/fatread.py" "$PIN" "$EXPECTED" <<'EOF' || PROBLEMS=$((PROBLEMS + 1))
+import hashlib, json, os, subprocess, sys, tempfile
+iso, dev, fatread, pin, expected = sys.argv[1:6]
+# The ISO is opened ONCE: hashed against the distro's signed checksum, and every later read (partition table,
+# EFI partition, compared ranges) comes from this same open file - never from the path again.
+fi = open(iso, "rb")
+h = hashlib.sha256()
+for chunk in iter(lambda: fi.read(8 << 20), b""):
+    h.update(chunk)
+if h.hexdigest() != expected:
+    print("   PROBLEM: the ISO file changed since it was verified. Stopping the comparison."); sys.exit(1)
+isosz = os.fstat(fi.fileno()).st_size
+def iso_copy(regions, size):                     # a sparse temp file holding only these regions of the opened ISO
+    t = tempfile.NamedTemporaryFile(); t.truncate(size)
+    for s, e in regions:
+        fi.seek(s); t.seek(s); t.write(fi.read(e - s))
+    t.flush(); return t
 def table(p):
     return json.loads(subprocess.run(["sfdisk", "-J", p], capture_output=True, text=True, check=True).stdout)["partitiontable"]
-ti, td = table(iso), table(dev)
+iso_pt = iso_copy([(0, min(isosz, 2 << 20)), (max(0, isosz - (2 << 20)), isosz)], isosz)   # MBR/GPT + backup GPT
+ti, td = table(iso_pt.name), table(dev)
 ip, dp = ti["partitions"], td["partitions"]
 ok = True
 for n, a in enumerate(ip):
@@ -89,7 +104,7 @@ esp = next(p for p in ip if p["type"].upper() == "C12A7328-F81F-11D2-BA4B-00A0C9
 e0, e1 = esp["start"] * 512, (esp["start"] + esp["size"]) * 512
 # boot code, gap, all partitions - except the EFI partition's content after its first sector (checked by file)
 ranges = [(0, 440), (34 * 512, first * 512), (first * 512, e0 + 512), (e1, last * 512)]
-with open(iso, "rb") as fi, open(dev, "rb") as fd:
+with open(dev, "rb") as fd:
     done = 0; total = sum(e - s for s, e in ranges)
     for s, e in ranges:
         fi.seek(s); fd.seek(s); pos = s
@@ -114,7 +129,8 @@ def files(img, off):
     if r.returncode != 0:
         return None, r.stderr.strip() or r.stdout.strip()
     return json.loads(r.stdout), None
-want, err1 = files(iso, e0)
+iso_esp = iso_copy([(e0, e1)], e1)                # the ISO's EFI partition, from the same opened file
+want, err1 = files(iso_esp.name, e0)
 have, err2 = files(dev, e0)
 if want is None or have is None:
     print(f"   PROBLEM: cannot read the EFI partition ({err1 or err2})"); ok = False

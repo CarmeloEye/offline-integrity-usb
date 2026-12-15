@@ -2,7 +2,7 @@
 # verify-stick.sh comparison logic on fake disks (no root, no real stick). Run: bash stick_check_test.sh <repo dir>
 D=$1; TD=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); cd "$T" || exit 1; pass=0; fail=0
 t() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
-sed -n "/^python3 -I - \"\$ISO\" \"\$DEV\" \"\$SRC\/stick-boot\/fatread.py\" \"\$PIN\" <<'EOF'/,/^EOF$/p" "$D/tools/verify-stick.sh" | sed '1d;$d' > cmp.py
+sed -n "/^python3 -I - \"\$ISO\" \"\$DEV\" \"\$SRC\/stick-boot\/fatread.py\" \"\$PIN\" \"\$EXPECTED\" <<'EOF'/,/^EOF$/p" "$D/tools/verify-stick.sh" | sed '1d;$d' > cmp.py
 [ -s cmp.py ] || { echo "FAIL could not extract the comparison code"; exit 1; }
 head -c 20M /dev/urandom > iso.img; dd if=/dev/zero of=iso.img bs=1M count=1 conv=notrunc status=none
 sgdisk -o iso.img >/dev/null; for a in "1:64:30063 -t 1:0700 -c 1:ISO9660" "2:30064:32063 -t 2:EF00 -c 2:Appended2" "3:32064:32663 -t 3:0700 -c 3:Gap1"; do sgdisk -a 1 -n $a iso.img >/dev/null; done
@@ -13,8 +13,9 @@ bash "$D/src/stick-boot/make-stick-boot.sh" usb-Test_Stick_123-0:0 pin >/dev/nul
 ESPOFF=$((30064*512))
 mk() { cp iso.img stick.img; truncate -s 40M stick.img; sgdisk -e stick.img >/dev/null 2>&1; sgdisk -n 0:0:0 -t 0:8300 -c 0:INTEGRITY stick.img >/dev/null 2>&1; }
 pinit() { python3 -I "$TD/fatw.py" stick.img $ESPOFF /BOOT/GRUB/GRUB.CFG pin/grub.cfg >/dev/null; python3 -I "$TD/fatw.py" stick.img $ESPOFF /BOOT/GRUB/CASPER.IMG pin/casper.img >/dev/null; }
-run() { python3 -I cmp.py iso.img stick.img "$D/src/stick-boot/fatread.py" pin; }
+run() { python3 -I cmp.py iso.img stick.img "$D/src/stick-boot/fatread.py" pin "${EXP:-$(sha256sum iso.img | cut -c1-64)}"; }
 mk; pinit; t "intact pinned stick -> OK" 'run >/dev/null'
+EXP=$(printf '%064d' 0); t "ISO different from the signed checksum -> comparison refused" 'run | grep -q "ISO file changed since it was verified"'; unset EXP
 mk; t "stick without the boot-pinning files -> found" 'run | grep -q "GRUB.CFG is missing"'
 mk; pinit; printf '\xff' | dd of=stick.img bs=1 seek=$((5000*512+123)) conv=notrunc status=none
 t "damaged byte in an Ubuntu partition -> found at its exact position" 'run | grep -q "at byte 2,560,123"'

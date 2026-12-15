@@ -17,7 +17,7 @@ Everything on the checked disk is untrusted, so the disk is found by IDs recorde
 
 ## Shape
 
-- Written: `tools/build-usb.sh:128` (Python block reading `C_*` env vars; refuses missing ids)
+- Written: `tools/build-usb.sh:134` (Python block reading `C_*` env vars; refuses missing ids)
 - Keys: `layout` (luks-lvm | luks | plain), `luks_uuid`/`luks_partuuid`, `vg_uuid`/`root_lv_uuid`, `root_uuid`/`root_partuuid`, `boot_uuid` (optional), `efi_uuid`/`efi_partuuid`, `disk_id`, `home`, `keyboard_layout`/`keyboard_variant`, `claude_check`, `claude_rules_file`, `claude_rules_readonly`, `claude_rules_backup`
 - Read by the wrapper: `src/integrity:33-37` (`cfgo`, layout check); by the engine: `src/integrity.py:515` (`claude_settings`); by `src/start` (keyboard)
 

@@ -24,6 +24,7 @@ r stick_check bash stick_check_test.sh "$T"
 r unit bash unit.sh
 r c8 bash c8_identity.sh "$T/src/integrity"
 r layouts bash layout_test.sh "$T"
+r iso_verify bash iso_verify_test.sh "$T"
 r mount_only bash mount_only.sh
 if [ -n "${SKIP_ONLINE:-}" ]; then echo "== online (online, restore): skipped (SKIP_ONLINE)"
 else   # these contact the distro archive and use this computer's installed packages

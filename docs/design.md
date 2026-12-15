@@ -59,6 +59,7 @@ on the first screen and printed on the card.
 | `official_hosts_regex` | which download hosts count as the distro itself |
 | `esm_marker`, `esm_note` | versions that the stick cannot fetch (Ubuntu Pro) |
 | `live` | `casper` (Ubuntu, Mint: boot pinning + text mode) or `live-boot` (Debian: not yet) |
+| `iso` | how the live ISO is verified: `pattern` (official file name), `sums` + `sig` (checksum and signature file names), `fingerprints` (pinned signing keys), `keyrings` (default: `keyring`), `key_hint` |
 
 Without `profile.json`, the built-in default is Ubuntu, so sticks built before profiles existed keep working.
 The profile is loaded only from the stick and validated: unknown keys or a non-HTTPS URL are refused.
@@ -68,6 +69,29 @@ passed, so the profile sets `check-valid-until=no` for the snapshot only. The si
 release suite itself is included, because Debian point releases change it.
 **Mint**: the Ubuntu base archive (`{c}` = Ubuntu codename) plus Mint's own signed repository (`{v}`). Mint has
 no snapshot archive, so older versions of Mint's own packages show as "cannot be verified".
+
+## Verifying the live ISO
+
+`tools/iso-verify.sh` runs before `build-usb.sh` writes anything and before `verify-stick.sh` compares anything:
+
+1. The checksum and signature files named in the profile are read **once** into a private temporary folder;
+   everything after that uses only these copies, so swapping files in the download folder during the check
+   changes nothing.
+2. `gpgv` checks the detached signature. The verdict is read from its machine-readable status lines (`VALIDSIG`,
+   `BADSIG`, `EXPKEYSIG`, `REVKEYSIG`), never from its translated messages. Any bad signature refuses the ISO.
+3. Debian and Mint **pin** their ISO signing keys by full fingerprint (from debian.org/CD/verify and the Linux Mint
+   installation guide). Only a valid signature whose signing key or primary key is pinned counts, so a key file
+   from a keyserver, a download or a USB stick is safe to use: a different key cannot produce that fingerprint.
+   An expired or revoked pinned key refuses the ISO. Ubuntu pins nothing and accepts a valid signature from the
+   keyring the system already has (`ubuntu-archive-keyring.gpg`, which holds the Ubuntu CD image key).
+4. The ISO's file name must match the profile's `pattern`, and `build-usb.sh` also requires this computer's
+   release (`VERSION_ID`) in it. The signed checksum file must have exactly one line for exactly that name, and
+   the ISO's own bytes are hashed against it.
+5. The script prints the signed SHA-256. `build-usb.sh` hashes what it wrote **to the stick** against it, and
+   `verify-stick.sh` opens the ISO once, checks that hash, and reads every compared byte from that same open file.
+
+What it cannot catch: a distro signing key that was itself stolen, and a wrong ISO that is genuinely signed for
+the same release (another edition from the same checksum file). Tests: `tests/iso_verify_test.sh`.
 
 ## Boot pinning (casper)
 
